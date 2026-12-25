@@ -74,9 +74,6 @@ namespace Match3.Gameplay.Session
         [Tooltip("Kaybetme penceresinde eksik kalanları gösteren kopyalar.")]
         [SerializeField] private List<GoalDisplay> loseGoalDisplays = new();
 
-        [Tooltip("Puan hedefi dolmadıysa açılan yıldız ve kalan puan.")]
-        [SerializeField] private GameObject losePoints;
-
         [Header("Kazanma ekranı")]
         [SerializeField] private Button nextLevelButton;
         [SerializeField] private Button victoryScreenCloseButton;
@@ -379,12 +376,6 @@ namespace Match3.Gameplay.Session
                 count.gameObject.SetActive(goal.amount > 0);
                 display.done.SetActive(goal.amount <= 0);
             }
-
-            if (losePoints == null) return;
-
-            int pointsLeft = session.Goal - session.Points;
-            losePoints.SetActive(pointsLeft > 0);
-            if (pointsLeft > 0) losePoints.GetComponentInChildren<TMP_Text>(true).text = pointsLeft.ToString();
         }
 
         private IEnumerator WaitForConfetti()

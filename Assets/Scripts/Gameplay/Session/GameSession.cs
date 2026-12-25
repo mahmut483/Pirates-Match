@@ -14,7 +14,6 @@ namespace Match3.Gameplay.Session
 
         public int Points { get; private set; }
         public int Moves { get; private set; }
-        public int Goal { get; }
         public IReadOnlyList<PotionGoal> Goals => goals;
         public SessionOutcome Outcome { get; private set; } = SessionOutcome.Playing;
         public bool IsEnded => Outcome != SessionOutcome.Playing;
@@ -23,7 +22,6 @@ namespace Match3.Gameplay.Session
         public GameSession(LevelData level)
         {
             Moves = level.moves;
-            Goal = level.goal;
 
             foreach (PotionGoal source in level.potionGoals)
             {
@@ -69,11 +67,11 @@ namespace Match3.Gameplay.Session
             if (Moves == 0) Outcome = SessionOutcome.Lost;
         }
 
-        // Puan hedefi ve TÜM toplama hedefleri tamamlandığı anda kazanılır; hangi
-        // yoldan (takas, dokunma, özel vuruş) geldiği fark etmez.
+        // TÜM toplama hedefleri tamamlandığı anda kazanılır; hangi yoldan (takas,
+        // dokunma, özel vuruş) geldiği fark etmez. Puan yalnızca skordur.
         private void TryWin()
         {
-            if (IsEnded || Points < Goal) return;
+            if (IsEnded) return;
 
             foreach (PotionGoal goal in goals)
             {

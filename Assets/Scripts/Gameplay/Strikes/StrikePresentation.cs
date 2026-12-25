@@ -18,9 +18,6 @@ namespace Match3.Gameplay.Strikes
         [SerializeField] private CannonEntryView cannonEntryPrefab;
         [Tooltip("RocketSingleRight görselinden türetilmiş, bağımsız sağa giden top prefabı.")]
         [SerializeField] private GameObject cannonballProjectilePrefab;
-        [Tooltip("Cannon hedefleme süresince kapanacak iki sağ board maskesi.")]
-        [SerializeField] private GameObject cannonMaskRight;
-        [SerializeField] private GameObject cannonMaskRightDuplicate;
 
         [Header("Hammer")]
         [Tooltip("Butonda animasyonu başlar; ayrı bir parent hedef hücreye gidip geri döner.")]
@@ -90,7 +87,6 @@ namespace Match3.Gameplay.Strikes
 
             isCannonCinematic = true;
             isCannonFiring = false;
-            SetCannonMasks(false);
             cannonAimRoutine = StartCoroutine(CannonAimRoutine());
             return true;
         }
@@ -119,7 +115,6 @@ namespace Match3.Gameplay.Strikes
             // yerine, Cannon seçilirken kullanılan geçişin tersiyle geri dön.
             yield return MovePresentationTo(geometry.PresentationHome, boardSlideDuration);
 
-            SetCannonMasks(true);
             isCannonCinematic = false;
         }
 
@@ -339,7 +334,6 @@ namespace Match3.Gameplay.Strikes
                     cannonInstance = null;
                 }
 
-                SetCannonMasks(true);
                 presentationFinished = true;
                 CannonStrikeFinished?.Invoke();
             }
@@ -355,7 +349,6 @@ namespace Match3.Gameplay.Strikes
 
                 if (!presentationFinished)
                 {
-                    SetCannonMasks(true);
                     CannonStrikeFinished?.Invoke();
                 }
 
@@ -412,12 +405,6 @@ namespace Match3.Gameplay.Strikes
             }
 
             return true;
-        }
-
-        private void SetCannonMasks(bool active)
-        {
-            if (cannonMaskRight != null) cannonMaskRight.SetActive(active);
-            if (cannonMaskRightDuplicate != null) cannonMaskRightDuplicate.SetActive(active);
         }
 
         private IEnumerator MovePresentationTo(Vector3 target, float duration)

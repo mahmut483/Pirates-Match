@@ -3,8 +3,7 @@ using UnityEngine;
 namespace Match3.Gameplay.Session
 {
     // Üst ve alt HUD'u ekrana oturtur: çentik/dinamik ada kartların ve şapkanın üstüne
-    // binmesin, alttaki çizgi butonlara girmesin. Çok uzun ekranlarda üst bant, arka plan
-    // resmine gömülü eski başlığı da örtecek kadar iner.
+    // binmesin, alttaki çizgi butonlara girmesin.
     //
     // Canvas'ın kendisinde durur; ölçüler canvas birimidir.
     [RequireComponent(typeof(Canvas))]
@@ -18,12 +17,6 @@ namespace Match3.Gameplay.Session
 
         [Tooltip("Butonların altında zaten boş duran pay.")]
         [SerializeField] private float freeBottom = 95f;
-
-        [Tooltip("Üst bandın pirinç şeride kadar yüksekliği.")]
-        [SerializeField] private float headerHeight = 535f;
-
-        [Tooltip("Arka plan resmindeki eski başlığın bittiği yer (ekran yüksekliğine oran).")]
-        [SerializeField, Range(0f, 1f)] private float paintedHeader = .187f;
 
         private Canvas canvas;
 
@@ -43,11 +36,10 @@ namespace Match3.Gameplay.Session
             if (header == null || canvas.pixelRect.height <= 0f) return;
 
             float unit = canvas.scaleFactor;
-            float height = canvas.pixelRect.height / unit;
             float notch = (Screen.height - Screen.safeArea.yMax) / unit;
             float homeBar = Screen.safeArea.yMin / unit;
 
-            float down = Mathf.Max(0f, notch - freeTop, height * paintedHeader - headerHeight);
+            float down = Mathf.Max(0f, notch - freeTop);
             float up = Mathf.Max(0f, homeBar - freeBottom);
 
             header.anchoredPosition = new Vector2(header.anchoredPosition.x, -down);

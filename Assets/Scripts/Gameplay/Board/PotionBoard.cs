@@ -19,9 +19,6 @@ namespace Match3.Gameplay.Board
     // kendi ChainContext'ini taşır.
     public class PotionBoard : MonoBehaviour
     {
-        private int width => BoardDefinition.VisibleWidth;
-        private int height => BoardDefinition.TotalHeight;
-
         private BoardGeometry geometry;
         private BoardEffects effects;
         private BoardRefill refill;
@@ -53,13 +50,10 @@ namespace Match3.Gameplay.Board
         [SerializeField] private int matchPoints = 10;
         [SerializeField] private int superMatchPoints = 15;
 
-        // Tahtanın görsel tilemap'inin yükleneceği Grid objesi.
-        [SerializeField] private Transform boardGrid;
-
         // Tahta şeklinden maske üretir; tahta dışı ve kapalı hücreler gizlenir.
         [SerializeField] private BoardMask boardMask;
 
-        // Zemini ve çerçeveyi layout'tan çizer. Boş bırakılırsa level'ın tilemap'i kullanılır.
+        // Zemini ve çerçeveyi layout'tan çizer.
         [SerializeField] private BoardFrame boardFrame;
 
         [Header("Cannon Strike Presentation")]
@@ -186,22 +180,9 @@ namespace Match3.Gameplay.Board
             grid = new BoardGrid(levelLayout);
             matchFinder = new MatchFinder(grid);
 
-            // Maske tahtanın şeklinden üretilir; elle yerleştirilmiş çerçeveler yalnızca
-            // dikdörtgen tahtalarda doğruydu.
-            float cornerRadius = boardFrame != null ? boardFrame.CornerRadius : 0f;
-            if (boardMask != null) boardMask.Build(levelLayout, geometry, boardPresentation, cornerRadius);
-
-            // Çerçeve varsa eski tilemap gizli kalır; sahnede de kapalı durur.
-            if (boardGrid != null) boardGrid.gameObject.SetActive(boardFrame == null);
-
-            if (boardFrame != null)
-            {
-                boardFrame.Build(levelLayout, geometry, boardPresentation);
-            }
-            else
-            {
-                LoadBoardTilemap();
-            }
+            // Maske de çerçeve de tahtanın şeklinden üretilir.
+            boardMask.Build(levelLayout, geometry, boardPresentation, boardFrame.CornerRadius);
+            boardFrame.Build(levelLayout, geometry, boardPresentation);
 
             refill.Initialize(grid, geometry);
             specialChain.Initialize(grid, geometry, effects, propellers, lightBall, ReturnPotionToPool);
@@ -210,31 +191,6 @@ namespace Match3.Gameplay.Board
             lightBall.Initialize(grid, geometry, effects, specialChain);
             strikes.Initialize(grid, geometry, specialChain, effects, boardPresentation);
             refill.CreateInitialPotions();
-        }
-
-        // Aktif level'ın tilemap prefab'ını Grid altına kurar (yalnızca görsel).
-        // Level'da prefab tanımlı değilse sahnedeki mevcut tilemap olduğu gibi kalır.
-        private void LoadBoardTilemap()
-        {
-            GameObject tilemapPrefab = GameManager.Instance.ActiveLevel.boardTilemapPrefab;
-
-            if (tilemapPrefab == null || boardGrid == null)
-            {
-                return;
-            }
-
-            // Sahnede duran eski tahta görselini kaldır.
-            for (int i = boardGrid.childCount - 1; i >= 0; i--)
-            {
-                GameObject oldTilemap = boardGrid.GetChild(i).gameObject;
-                oldTilemap.SetActive(false);
-                Destroy(oldTilemap);
-            }
-
-            GameObject newTilemap = Instantiate(tilemapPrefab, boardGrid);
-            newTilemap.transform.localPosition = tilemapPrefab.transform.localPosition;
-            newTilemap.transform.localRotation = tilemapPrefab.transform.localRotation;
-            newTilemap.transform.localScale = tilemapPrefab.transform.localScale;
         }
 
         // Eşleşmeleri çözer ve tahta durulana kadar yenilerini kovalar. Gruplar birbirini
@@ -503,6 +459,11 @@ namespace Match3.Gameplay.Board
             return grid.PotionAt(new Vector2Int(potion.XIndex, potion.YIndex)) == potion;
         }
 
+        private void SettleInOwnCell(Potion potion)
+        {
+            if (IsOnBoard(potion) && !potion.IsMoving) potion.MoveToTarget(geometry.CellToWorld(potion.Cell));
+        }
+
         // Takası uygular ve çözümlemeyi başlatır (testler de buradan girer).
         private void BeginSwap(Potion currentPotion, Potion targetPotion)
         {
@@ -571,6 +532,10 @@ namespace Match3.Gameplay.Board
                 _currentPotion.PotionType != currentType || _targetPotion.PotionType != targetType ||
                 !IsOnBoard(_currentPotion) || !IsOnBoard(_targetPotion))
             {
+                // İki özel taş aynı hücrede buluşuyordu; biri gittiyse kalan yerine döner.
+                SettleInOwnCell(_currentPotion);
+                SettleInOwnCell(_targetPotion);
+
                 yield return RefillAndCascade();
                 yield return SpendMove();
                 yield break;

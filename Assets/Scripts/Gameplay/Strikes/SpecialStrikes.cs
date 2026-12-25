@@ -137,7 +137,7 @@ namespace Match3.Gameplay.Strikes
             if (slot == null || slot.remaining <= 0) return;
 
             // Hedef satır beklenirken Cannon'a tekrar basmak gerçek bir toggle'dır:
-            // board ilk konumuna gelir, maskeler açılır ve panel kapanır. Atış
+            // board ilk konumuna gelir ve panel kapanır. Atış
             // başladıysa iptal etmek yerine aynı paneli vuruş bitene dek koruruz.
             if (kind == StrikeKind.Cannon && armed == StrikeKind.Cannon)
             {

@@ -14,7 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::LevelData
   level: 1
   moves: 80
-  goal: 90
   potionGoals:
   - potionType: 0
     amount: 90
@@ -40,4 +39,3 @@ MonoBehaviour:
     - row: 000000000000
     - row: 000000000000
     - row: 000000000000
-  boardTilemapPrefab: {fileID: 9143670717479196255, guid: ac8d6d7401a54430487756795565e515, type: 3}

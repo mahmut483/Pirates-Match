@@ -4,16 +4,10 @@ namespace Match3.Gameplay.Board
 {
     // Tahtanın dışını ve kapalı hücreleri örten maskeyi level layout'undan üretir.
     // Taşlar "Visible Outside Mask" olduğu için maskenin opak olduğu yerde görünmezler.
-    //
-    // Elle yerleştirilen dikdörtgen çerçeveler yalnızca dikdörtgen tahtalarda doğruydu;
-    // artı/L gibi şekillerde kapalı köşelerin üstündeki spawn taşları açıkta kalıyordu.
     public sealed class BoardMask : MonoBehaviour
     {
         [Tooltip("Şekil maskesini taşıyacak SpriteMask'ler. Her sorting layer için bir tane.")]
         [SerializeField] private SpriteMask[] shapeMasks;
-
-        [Tooltip("Artık kullanılmayan elle yerleştirilmiş çerçeveler; kurulumda kapatılır.")]
-        [SerializeField] private GameObject[] legacyFrames;
 
         // Tahtanın dışını örten çerçeve kalınlığı (hücre cinsinden). Ekranın tamamını
         // kapatacak kadar geniş olmalı.
@@ -29,11 +23,6 @@ namespace Match3.Gameplay.Board
         public void Build(ArrayLayout layout, BoardGeometry geometry, Transform boardPresentation, float cornerRadius)
         {
             if (layout == null || geometry == null) return;
-
-            foreach (GameObject frame in legacyFrames)
-            {
-                if (frame != null) frame.SetActive(false);
-            }
 
             ReplaceSprite(CreateShapeSprite(layout, geometry.CellSize, cornerRadius));
             PlaceMasks(geometry, boardPresentation);

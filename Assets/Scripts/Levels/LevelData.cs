@@ -23,8 +23,6 @@ namespace Match3.Levels
 
       public int moves;
 
-      public int goal;
-
       // Toplama hedefleri: birden fazla eklenebilir (örn. 24 Red + 3 Bomb).
       public List<PotionGoal> potionGoals = new();
 
@@ -33,11 +31,8 @@ namespace Match3.Levels
       public int cannonCount;
       public int bombCount;
 
+      // Tahtanın şekli: işaretli hücre kapalıdır.
       public ArrayLayout arrayLayout = new();
-
-      // Tahtanın şeklini tanımlayan boyalı Tilemap prefab'ı.
-      // Boyalı hücre = oynanabilir, boş hücre = kapalı.
-      public GameObject boardTilemapPrefab;
 
     #if UNITY_EDITOR
       private void OnValidate()

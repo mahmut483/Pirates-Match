@@ -78,15 +78,9 @@ def post(n,s):
     elif n in ('hammer','cannon','bomb'): q=s*1.27; a=shadow(outline(a,1.6*q,0x280E1E,.85),8*q,5*q,0x043250,.5)
     elif n=='badge': q=s*1.08; a=shadow(a,4*q,2*q,0x041E3C,.45)
     save(a,DST+n[0].upper()+n[1:]+'.png')
-def bar(s=1.25):
-    def cap(w,h,r):
-        y,x=np.mgrid[0:h,0:w]+.5; dx=np.abs(x-w/2)-(w/2-r-1); dy=np.abs(y-h/2)-(h/2-r-1); d=np.hypot(np.maximum(dx,0),np.maximum(dy,0))+np.minimum(np.maximum(dx,dy),0)-r; return np.clip(.5-d,0,1),y/h
-    C=lambda h_:np.array([((h_>>q)&255)/255 for q in (16,8,0)],np.float32)
-    h=36; w=80; m,v=cap(w,h,h/2-1); a=np.zeros((h,w,4),np.float32); t=np.clip((v-.12)*7,0,1)[...,None]; a[...,:3]=C(0x9A7436)*(1-t)+C(0xCBA766)*t; a[...,3]=m; save(a,DST+'BarBack.png')
-    h=36; m,v=cap(w,h,h/2-1); a=np.zeros((h,w,4),np.float32); t=np.clip((v-.47)*14,0,1)[...,None]; c=C(0x96EC50)*(1-t)+C(0x54C01F)*t; e=np.clip((v-.80)*9,0,1)[...,None]; a[...,:3]=c*(1-e)+C(0x3C9C14)*e; a[...,3]=m; save(a,DST+'BarFill.png')
 def bust(s=1.25):
     """KorsanGovde.png lombozun icine kirpik; konum onaylanan taslaktaki gibi"""
-    b=load(ROOT+'Assets/Spirites/KorsanGovde.png'); H_,W_=b.shape[:2]; n=int(3.0*100*s); y,x=np.mgrid[0:n,0:n]+.5; px=x/s-150+540; py=y/s-150+300   # 1080 olcegi
+    b=load(os.path.join(HERE,'KorsanGovde.png')); H_,W_=b.shape[:2]; n=int(3.0*100*s); y,x=np.mgrid[0:n,0:n]+.5; px=x/s-150+540; py=y/s-150+300   # 1080 olcegi
     w=371.4/1.188889*1.2; u=(px-(568.8-w/2))/w*W_-.5; v=(py-(536.6-w/2))/w*H_-.5; u0=np.clip(np.floor(u),0,W_-2).astype(int); v0=np.clip(np.floor(v),0,H_-2).astype(int); fu=np.clip(u-u0,0,1)[...,None]; fv=np.clip(v-v0,0,1)[...,None]
     P=b.copy(); P[...,:3]*=P[...,3:]; c=(P[v0,u0]*(1-fu)+P[v0,u0+1]*fu)*(1-fv)+(P[v0+1,u0]*(1-fu)+P[v0+1,u0+1]*fu)*fv; ins=((u>-1)&(u<W_)&(v>-1)&(v<H_)).astype(np.float32)[...,None]; c=c*ins
     r=np.hypot(px-540,py-300); k=np.clip((149-r)*s+.5,0,1); c*=k[...,None]; al=c[...,3:]; o=np.where(al>1e-4,c/np.maximum(al,1e-4),0); o[...,3]=al[...,0]; d=np.clip((149-r)/9,0,1); o[...,:3]*=(.55+.45*d)[...,None]; save(o.astype(np.float32),DST+'CaptainBust.png')
@@ -137,5 +131,5 @@ def post(n,s):
 import time
 for a in A[1:]:
     n,_,q=a.partition(':'); T=time.time()
-    if n in ('bar','bust'): globals()[n](); print('DONE',n,flush=True); continue
+    if n=='bust': globals()[n](); print('DONE',n,flush=True); continue
     SCALE=float(q or 1.25); OUT=RAW+n+'.png'; bpy.ops.wm.read_factory_settings(use_empty=True); S=bpy.context.scene; globals()[n](); render(); post(n,SCALE); print('DONE',n,round(time.time()-T,1),flush=True)
