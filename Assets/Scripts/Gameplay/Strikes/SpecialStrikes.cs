@@ -32,6 +32,9 @@ namespace Match3.Gameplay.Strikes
             public StrikeKind kind;
             public Button button;
 
+            [Tooltip("Butonun ikonu. Hak bitince soluklaşır.")]
+            public Image icon;
+
             [Tooltip("Kalan hakkı gösteren metin.")]
             public TMP_Text countText;
 
@@ -76,6 +79,8 @@ namespace Match3.Gameplay.Strikes
         // Seçili vuruş. null ise normal oyun: takas ve dokunarak patlatma çalışır.
         private StrikeKind? armed;
         private bool cannonFiring;
+
+        private static readonly Color EmptyIconColor = new(.45f, .5f, .6f, .8f);
 
         public bool IsArmed => armed.HasValue;
 
@@ -261,6 +266,7 @@ namespace Match3.Gameplay.Strikes
                 if (slot.countText != null) slot.countText.text = slot.remaining.ToString();
                 if (slot.selectedVisual != null) slot.selectedVisual.SetActive(armed == slot.kind);
                 if (slot.button != null) slot.button.interactable = slot.remaining > 0;
+                if (slot.icon != null) slot.icon.color = slot.remaining > 0 ? Color.white : EmptyIconColor;
 
                 if (slot.canvas == null) continue;
 

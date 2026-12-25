@@ -68,6 +68,23 @@ namespace Match3.Gameplay.Board
             return false;
         }
 
+        // Yalnızca görünür satırlar: cascade gizli rezervin yerleşmesini beklemez,
+        // oradaki taş havadayken yeni hedef alabilir.
+        public bool AnyVisiblePotionMoving()
+        {
+            for (int x = 0; x < BoardDefinition.VisibleWidth; x++)
+            {
+                for (int y = 0; y < BoardDefinition.VisibleHeight; y++)
+                {
+                    Potion potion = cells[x, y].Potion;
+
+                    if (potion != null && potion.IsMoving) return true;
+                }
+            }
+
+            return false;
+        }
+
         public IEnumerable<Potion> Potions
         {
             get

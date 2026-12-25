@@ -1,0 +1,54 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Ocean
+  m_Shader: {fileID: 4800000, guid: 6c432cd4d5be449ab9d9da9e99e0e4b8, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _MainTex:
+        m_Texture: {fileID: 0}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _Cartoon: 0.9
+    - _Choppy: 1
+    - _EyeHeight: 5
+    - _Foam: 1
+    - _HazeDistance: 520
+    - _Sailing: 1.5
+    - _Speed: 1
+    - _SunGlitter: 2.8
+    - _WaveHeight: 1
+    m_Colors:
+    - _Deep: {r: 0.02, g: 0.19999996, b: 0.35999998, a: 1}
+    - _HazeColor: {r: 0.78, g: 0.88, b: 0.94, a: 1}
+    - _Shallow: {r: 0.049999982, g: 0.54999995, b: 0.62, a: 1}
+    - _Size: {r: 7.6, g: 2.6, b: 0, a: 0}
+    - _SkyHigh: {r: 0.41999996, g: 0.68, b: 0.86, a: 1}
+    - _Sun: {r: 1.2, g: 0.42, b: 0, a: 0}
+    - _SunColor: {r: 1, g: 0.93, b: 0.78, a: 1}
+    - _ToonCrest: {r: 0.45999986, g: 0.86, b: 0.92, a: 1}
+    - _ToonDark: {r: 0.02, g: 0.34999993, b: 0.6, a: 1}
+    - _ToonLight: {r: 0.13999993, g: 0.71, b: 0.82, a: 1}
+    - _ToonMid: {r: 0.04, g: 0.52, b: 0.74, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

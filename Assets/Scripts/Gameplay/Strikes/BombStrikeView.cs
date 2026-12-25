@@ -1,3 +1,4 @@
+using Match3.Gameplay.Potions;
 using UnityEngine;
 
 namespace Match3.Gameplay.Strikes
@@ -8,6 +9,10 @@ namespace Match3.Gameplay.Strikes
     public class BombStrikeView : MonoBehaviour
     {
         [SerializeField] private Animator bombAnimator;
+
+        [Tooltip("Animator'ün taşıdığı 3D bomba; fitili animasyon boyunca yanar.")]
+        [SerializeField] private BombModel bombModel;
+
         // Controller assetindeki state'in adı clip adı değil, "Bomb".
         // "BombStrike" çağrısı Animator.GotoState uyarısı verip clip'i güvenilir
         // biçimde yeniden başlatmıyordu.
@@ -26,7 +31,11 @@ namespace Match3.Gameplay.Strikes
             bombAnimator.Update(0f);
 
             AnimatorClipInfo[] clips = bombAnimator.GetCurrentAnimatorClipInfo(0);
-            return clips.Length > 0 && clips[0].clip != null ? clips[0].clip.length : 0f;
+            float duration = clips.Length > 0 && clips[0].clip != null ? clips[0].clip.length : 0f;
+
+            if (bombModel != null) bombModel.Ignite(duration, swell: false);
+
+            return duration;
         }
     }
 }

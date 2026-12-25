@@ -210,7 +210,7 @@ namespace Match3.Gameplay.Strikes
 
                 // Roket/bomba zinciri tokmak animasyonundan bağımsız sürer. Refill
                 // başlamadan önce yine de tamamını beklemek zorundayız.
-                yield return new WaitUntil(() => chain.running == 0);
+                yield return specialChain.Wait(chain);
             }
             finally
             {
@@ -275,7 +275,7 @@ namespace Match3.Gameplay.Strikes
                 if (travelRoot != null) Destroy(travelRoot);
                 travelRoot = null;
 
-                yield return new WaitUntil(() => chain.running == 0);
+                yield return specialChain.Wait(chain);
             }
             finally
             {

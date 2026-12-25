@@ -19,10 +19,14 @@ namespace Match3.Gameplay.Board
         // kapatacak kadar geniş olmalı.
         private const int OutsidePadding = 24;
 
+        // Yuvarlak köşelerin çözünürlüğü; kenarı süzme yumuşatır.
+        private const int TexelsPerCell = 16;
+
         private Sprite generatedSprite;
 
-        // PotionBoard tahtayı kurarken çağırır.
-        public void Build(ArrayLayout layout, BoardGeometry geometry, Transform boardPresentation)
+        // PotionBoard tahtayı kurarken çağırır. cornerRadius: çerçevenin köşe yuvarlaklığı
+        // (hücre); gölgeler köşede çerçevenin üstüne taşmasın diye maske de aynı kıvrılır.
+        public void Build(ArrayLayout layout, BoardGeometry geometry, Transform boardPresentation, float cornerRadius)
         {
             if (layout == null || geometry == null) return;
 
@@ -31,7 +35,7 @@ namespace Match3.Gameplay.Board
                 if (frame != null) frame.SetActive(false);
             }
 
-            ReplaceSprite(CreateShapeSprite(layout, geometry.CellSize));
+            ReplaceSprite(CreateShapeSprite(layout, geometry.CellSize, cornerRadius));
             PlaceMasks(geometry, boardPresentation);
         }
 
@@ -41,50 +45,76 @@ namespace Match3.Gameplay.Board
             if (generatedSprite != null) Destroy(generatedSprite);
         }
 
-        // Her hücre bir piksel: kapalı hücre opak, açık hücre şeffaf.
+        // Kapalı hücre opak, açık hücre şeffaf.
         // Görünür alanın çevresine opak bir halka eklenir; tahtanın dışını o örter.
-        private Sprite CreateShapeSprite(ArrayLayout layout, float cellSize)
+        private static Sprite CreateShapeSprite(ArrayLayout layout, float cellSize, float cornerRadius)
         {
-            int width = BoardDefinition.VisibleWidth + OutsidePadding * 2;
-            int height = BoardDefinition.VisibleHeight + OutsidePadding * 2;
+            int width = (BoardDefinition.VisibleWidth + OutsidePadding * 2) * TexelsPerCell;
+            int height = (BoardDefinition.VisibleHeight + OutsidePadding * 2) * TexelsPerCell;
 
-            Texture2D texture = new(width, height, TextureFormat.RGBA32, mipChain: false)
+            byte[] alpha = new byte[width * height];
+            System.Array.Fill(alpha, byte.MaxValue);
+
+            // Bir hücre dışarıdan başlar ve biter: iç köşe kapalı hücrenin içine kıvrılır.
+            for (int y = -TexelsPerCell; y < (BoardDefinition.VisibleHeight + 1) * TexelsPerCell; y++)
             {
-                filterMode = FilterMode.Point,
-                wrapMode = TextureWrapMode.Clamp
-            };
+                int row = (y + OutsidePadding * TexelsPerCell) * width + OutsidePadding * TexelsPerCell;
 
-            Color32 opaque = new(255, 255, 255, 255);
-            Color32 clear = new(255, 255, 255, 0);
-            Color32[] pixels = new Color32[width * height];
-
-            for (int i = 0; i < pixels.Length; i++) pixels[i] = opaque;
-
-            for (int y = 0; y < BoardDefinition.VisibleHeight; y++)
-            {
-                bool[] row = layout.rows[y].row;
-
-                for (int x = 0; x < BoardDefinition.VisibleWidth; x++)
+                for (int x = -TexelsPerCell; x < (BoardDefinition.VisibleWidth + 1) * TexelsPerCell; x++)
                 {
-                    // layout'ta true = kapalı hücre; orası maskeli kalır.
-                    if (row[x]) continue;
-
-                    pixels[(y + OutsidePadding) * width + x + OutsidePadding] = clear;
+                    Vector2 point = new((x + 0.5f) / TexelsPerCell, (y + 0.5f) / TexelsPerCell);
+                    alpha[row + x] = (byte)(Coverage(point, layout, cornerRadius) * byte.MaxValue);
                 }
             }
 
-            texture.SetPixels32(pixels);
-            texture.Apply(updateMipmaps: false);
+            Texture2D texture = new(width, height, TextureFormat.Alpha8, mipChain: false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
 
-            // 1 piksel = 1 hücre; sprite böylece hücre ızgarasına birebir oturur.
+            texture.SetPixelData(alpha, 0);
+            texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+
             return Sprite.Create(
                 texture,
                 new Rect(0, 0, width, height),
                 new Vector2(0.5f, 0.5f),
-                1f / cellSize,
+                TexelsPerCell / cellSize,
                 0,
                 SpriteMeshType.FullRect);
         }
+
+        // Noktanın ne kadarı örtülü: tahtanın içinde 0, dışında 1.
+        private static float Coverage(Vector2 point, ArrayLayout layout, float cornerRadius)
+        {
+            int x = Mathf.FloorToInt(point.x);
+            int y = Mathf.FloorToInt(point.y);
+            bool isOpen = IsOpen(layout, x, y);
+
+            // Noktanın en yakın olduğu hücre köşesi ve o yöndeki komşular
+            Vector2 local = new(point.x - x - 0.5f, point.y - y - 0.5f);
+            int sideX = local.x < 0f ? -1 : 1;
+            int sideY = local.y < 0f ? -1 : 1;
+
+            // İki yan komşusu da hücrenin tersiyse köşe yuvarlanır. Kapalı hücrede çapraz
+            // komşu da açık olmalı; değilse orada iki ayrı dış köşe vardır.
+            bool isRounded = IsOpen(layout, x + sideX, y) != isOpen &&
+                             IsOpen(layout, x, y + sideY) != isOpen &&
+                             (isOpen || IsOpen(layout, x + sideX, y + sideY));
+
+            float inset = 0.5f - cornerRadius;
+            Vector2 offset = new(Mathf.Abs(local.x) - inset, Mathf.Abs(local.y) - inset);
+
+            if (!isRounded || offset.x <= 0f || offset.y <= 0f) return isOpen ? 0f : 1f;
+
+            float beyondArc = Mathf.Clamp01((offset.magnitude - cornerRadius) * TexelsPerCell + 0.5f);
+            return isOpen ? beyondArc : 1f - beyondArc;
+        }
+
+        // layout'ta true = kapalı hücre
+        private static bool IsOpen(ArrayLayout layout, int x, int y) =>
+            BoardDefinition.IsPlayable(new Vector2Int(x, y)) && !layout.rows[y].row[x];
 
         private void ReplaceSprite(Sprite sprite)
         {
@@ -101,6 +131,7 @@ namespace Match3.Gameplay.Board
                 if (mask == null) continue;
 
                 mask.sprite = sprite;
+                mask.alphaCutoff = 0.5f;
                 mask.transform.localScale = Vector3.one;
                 mask.gameObject.SetActive(true);
             }

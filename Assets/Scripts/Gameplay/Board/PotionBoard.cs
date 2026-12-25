@@ -11,7 +11,7 @@ namespace Match3.Gameplay.Board
 {
     // Tahtanın orkestratörü: kurulum, takas → eşleşme → temizleme → refill → cascade
     // akışı, özel vuruşların başlatılması ve giriş kapıları. Grid, eşleşme bulma,
-    // efektler, refill, zincirler ve sinematikler kendi sınıflarında.
+    // efektler, refill, zincirler, birleşmeler ve sinematikler kendi sınıflarında.
     //
     // Takas KUYRUĞA ALINMAZ: her geçerli komut kendi çözümlemesini hemen başlatır,
     // refill veya cascade sürerken bile. Eşzamanlı çözümlemeler birbirini bozmaz,
@@ -21,12 +21,14 @@ namespace Match3.Gameplay.Board
     {
         private int width => BoardDefinition.VisibleWidth;
         private int height => BoardDefinition.TotalHeight;
-        private float cellSize = 0.575f;
 
         private BoardGeometry geometry;
         private BoardEffects effects;
         private BoardRefill refill;
         private SpecialChain specialChain;
+        private SpecialCombos specialCombos;
+        private PropellerSquad propellers;
+        private LightBallStrike lightBall;
         private StrikePresentation strikes;
         private BoardGrid grid;
         private MatchFinder matchFinder;
@@ -39,15 +41,13 @@ namespace Match3.Gameplay.Board
         public bool InputLocked { get; set; }
 
         [Tooltip("Normal eşleşme kırıldıktan sonra düşüş başlamadan önceki kısa bekleme.")]
-        [SerializeField, Min(0f)] private float matchSettleDelay = 0.08f;
+        [SerializeField, Min(0f)] private float matchSettleDelay = 0.12f;
 
-        // Taşlar korunan taşa doğru bu hızla uçar; süre alt ve üst sınıra
-        // kırpılır. Takas 0.12 sn sürüyor, birleşme onun temposunda kalmalı:
-        // bir hücrelik birleşme alt sınıra, uzak köşeler üst sınıra dayanır.
-        [Header("Süper eşleşme birleşmesi")]
-        [SerializeField, Min(0.01f)] private float superMatchMergeSpeed = 10f;
-        [SerializeField, Min(0f)] private float superMatchMergeMinDuration = 0.08f;
-        [SerializeField, Min(0f)] private float superMatchMergeMaxDuration = 0.2f;
+        [Tooltip("Cascade'de taş, iniş yaylanması bittikten bu kadar sonra eşleşir.")]
+        [SerializeField, Min(0f)] private float cascadeMatchDelay = 0.06f;
+
+        [Tooltip("Süper eşleşmede taşların korunan taşın üstüne kayma süresi.")]
+        [SerializeField, Min(0f)] private float superMatchMergeDuration = 0.17f;
 
         // Puanlama: her eşleşme/patlama olayı anında puan verir (cascade dahil).
         [SerializeField] private int matchPoints = 10;
@@ -59,12 +59,25 @@ namespace Match3.Gameplay.Board
         // Tahta şeklinden maske üretir; tahta dışı ve kapalı hücreler gizlenir.
         [SerializeField] private BoardMask boardMask;
 
+        // Zemini ve çerçeveyi layout'tan çizer. Boş bırakılırsa level'ın tilemap'i kullanılır.
+        [SerializeField] private BoardFrame boardFrame;
+
         [Header("Cannon Strike Presentation")]
         [Tooltip("Grid ve Potions'un ortak root'u. Yalnızca Cannon sinematiğinde hareket eder.")]
         [SerializeField] private Transform boardPresentation;
 
         // Bir vuruş (sinematik + zincir + refill) sürerken yeni vuruş ve dokunuş kabul edilmez.
         private bool isStrikeActive;
+
+        // Kırılmakta ya da birleşmekte olan grup sayısı, tüm cascade'ler için ortak:
+        // tahtada iş sürerken hiçbir hamle bitmiş sayılmaz.
+        private int resolvingGroups;
+
+        // Kabul edilmiş ama henüz düşülmemiş hamleler. Hamle, kendi akışı bitince düşer;
+        // o sırada yapılan takaslar kalan hamleyi aşamaz.
+        private int openMoves;
+
+        private bool HasMoveLeft => openMoves < GameManager.Instance.MovesLeft;
 
         public bool IsCannonPresentationActive => strikes.IsCannonCinematic;
 
@@ -79,9 +92,12 @@ namespace Match3.Gameplay.Board
         {
             effects = GetComponent<BoardEffects>();
             effects.Initialize(boardPresentation);
-            geometry = new BoardGeometry(cellSize, boardPresentation);
+            geometry = new BoardGeometry(BoardDefinition.CellSize, boardPresentation);
             refill = GetComponent<BoardRefill>();
             specialChain = GetComponent<SpecialChain>();
+            specialCombos = GetComponent<SpecialCombos>();
+            propellers = GetComponent<PropellerSquad>();
+            lightBall = GetComponent<LightBallStrike>();
             strikes = GetComponent<StrikePresentation>();
         }
 
@@ -118,7 +134,7 @@ namespace Match3.Gameplay.Board
         {
             if (!IsAdjacent(current, target)) return false;
             if (specialStrikes != null && specialStrikes.IsArmed) return false;
-            if (!CanSwapNow(current, target)) return false;
+            if (!HasMoveLeft || !CanSwapNow(current, target)) return false;
 
             current.SetSelectedVisual(false);
             BeginSwap(current, target);
@@ -133,27 +149,37 @@ namespace Match3.Gameplay.Board
         public void TryTap(Potion tapped)
         {
             if (tapped == null || grid.PotionAt(new Vector2Int(tapped.XIndex, tapped.YIndex)) != tapped) return;
+            if (tapped.IsMerging) return;
 
             bool usedStrike = specialStrikes != null && specialStrikes.TryUseOn(tapped);
 
-            if (!usedStrike && IsSpecial(tapped)) StartCoroutine(TapDetonate(tapped));
+            if (!usedStrike && tapped.PotionType.IsSpecial() && HasMoveLeft) StartCoroutine(TapDetonate(tapped));
         }
 
         // Dokunarak patlatma. Takasla aynı akış: zincir, refill ve cascade tamamen
         // bitene kadar sürer, sonunda bir hamle düşer.
         private IEnumerator TapDetonate(Potion special)
         {
+            openMoves++;
+
             yield return specialChain.ExplodeChain(special);
             yield return RefillAndCascade();
+            yield return SpendMove();
+        }
 
+        // Hamleyi düşer. Havadaki çekiç ya da bomba son hedefi toplayabilir; kaybetme
+        // kararı onu bekler.
+        private IEnumerator SpendMove()
+        {
+            while (isStrikeActive) yield return null;
+
+            openMoves--;
             GameManager.Instance.ProcessTurn();
         }
 
         // Tahtayı aktif level'ın layout'undan kurar ve ilk taşları üretir.
         private void InitializeBoard()
         {
-            LoadBoardTilemap();
-
             // Tahta şekli aktif level'ın ArrayLayout'undan okunur.
             ArrayLayout levelLayout = GameManager.Instance.ActiveLevel.arrayLayout;
 
@@ -162,10 +188,26 @@ namespace Match3.Gameplay.Board
 
             // Maske tahtanın şeklinden üretilir; elle yerleştirilmiş çerçeveler yalnızca
             // dikdörtgen tahtalarda doğruydu.
-            if (boardMask != null) boardMask.Build(levelLayout, geometry, boardPresentation);
+            float cornerRadius = boardFrame != null ? boardFrame.CornerRadius : 0f;
+            if (boardMask != null) boardMask.Build(levelLayout, geometry, boardPresentation, cornerRadius);
+
+            // Çerçeve varsa eski tilemap gizli kalır; sahnede de kapalı durur.
+            if (boardGrid != null) boardGrid.gameObject.SetActive(boardFrame == null);
+
+            if (boardFrame != null)
+            {
+                boardFrame.Build(levelLayout, geometry, boardPresentation);
+            }
+            else
+            {
+                LoadBoardTilemap();
+            }
 
             refill.Initialize(grid, geometry);
-            specialChain.Initialize(grid, geometry, effects, ReturnPotionToPool);
+            specialChain.Initialize(grid, geometry, effects, propellers, lightBall, ReturnPotionToPool);
+            specialCombos.Initialize(geometry, effects, refill, specialChain, lightBall);
+            propellers.Initialize(grid, geometry, effects, specialChain, landed: refill.StartRefill);
+            lightBall.Initialize(grid, geometry, effects, specialChain);
             strikes.Initialize(grid, geometry, specialChain, effects, boardPresentation);
             refill.CreateInitialPotions();
         }
@@ -195,94 +237,129 @@ namespace Match3.Gameplay.Board
             newTilemap.transform.localScale = tilemapPrefab.transform.localScale;
         }
 
-        // Her eşleşme grubunu kendi türü ve hedef konumuyla temizler.
-        // Böylece aynı turdaki normal ve süper eşleşmeler birbirine karışmaz.
-        private IEnumerator RemoveAndRefill(List<MatchResult> matchGroups)
+        // Eşleşmeleri çözer ve tahta durulana kadar yenilerini kovalar. Gruplar birbirini
+        // beklemez: biri kırılırken diğer sütunlar düşmeyi ve eşleşmeyi sürdürür. Havada
+        // pervane varken tahta durulmuş sayılmaz; o da taş kıracak.
+        private IEnumerator Cascade(List<MatchResult> matchGroups)
         {
-            List<Potion> potionsToRemove = new();
+            // Her karede sorulan soru yeni bir delegate üretmesin.
+            System.Predicate<Potion> isReady = HasSettled;
 
-            // Bu işlemin hâlâ kırılmakta olan taş sayısı. Taşın aktif olup olmadığına
-            // bakılmaz: havuza dönen taşı eşzamanlı başka bir işlemin refill'i hemen
-            // yeniden aktif edebilir ve aktifliğe bağlı bekleme hiç bitmezdi.
-            SpecialChain.ChainContext pending = new();
-
-            foreach (MatchResult matchGroup in matchGroups)
+            while (true)
             {
-                if (matchGroup.IsSuperMatch)
+                if (matchGroups != null)
                 {
-                    effects.PlaySuperMatch();
-                    GameManager.Instance.AddPoints(superMatchPoints);
-                }
-                else
-                {
-                    effects.PlayMatch();
-                    GameManager.Instance.AddPoints(matchPoints);
+                    foreach (MatchResult matchGroup in matchGroups) StartCoroutine(ResolveGroup(matchGroup));
                 }
 
-                foreach (Potion item in matchGroup.ConnectedPotions)
+                yield return null;
+
+                matchGroups = null;
+
+                if (matchFinder.HasAnyMatch(isReady))
                 {
-                    if (item == null || potionsToRemove.Contains(item))
-                    {
-                        continue;
-                    }
-                    if (item == matchGroup.ProtectedPotion)
-                    {
-                        // Uzun yatay eşleşme yatay roket (satır), uzun dikey eşleşme dikey
-                        // roket (sütun) verir. L/T biçimli süper eşleşme bomba olarak kalır.
-                        if (matchGroup.Direction == MatchDirection.LongHorizontal ||
-                            matchGroup.Direction == MatchDirection.LongVertical)
-                        {
-                            item.BecomeRocket(vertical: matchGroup.Direction == MatchDirection.LongVertical);
-
-                            effects.SpawnRocketParticle(item);
-                        }
-                        else
-                        {
-                            item.BecomeBomb();
-                        }
-
-                        continue;
-                    }
-
-                    potionsToRemove.Add(item);
-                    pending.running++;
-
-                    int xIndex = item.XIndex;
-                    int yIndex = item.YIndex;
-
-                    grid.Clear(new Vector2Int(xIndex, yIndex));
-
-                    if (matchGroup.IsSuperMatch)
-                    {
-                        item.MoveToTargetAtSpeed(
-                            matchGroup.ProtectedPotion.transform.position,
-                            superMatchMergeSpeed,
-                            superMatchMergeMinDuration,
-                            superMatchMergeMaxDuration);
-                        StartCoroutine(SuperMatchDestroy(item, pending));
-                    }
-                    else
-                    {
-                        StartCoroutine(ShrinkThenBreak(item, pending));
-                    }
+                    matchGroups = FindReadyMatches();
                 }
+                else if (resolvingGroups == 0 && !propellers.IsFlying &&
+                         !grid.AnyVisiblePotionMoving() && !matchFinder.HasAnyMatch())
+                {
+                    yield break;
+                }
+            }
+        }
+
+        // Tek grup: taşları ayır, kır ya da birleştir, sonra sütunlarını doldur.
+        private IEnumerator ResolveGroup(MatchResult matchGroup)
+        {
+            resolvingGroups++;
+
+            // Kırılmakta olan taş sayısı. Taşın aktif olup olmadığına bakılmaz: havuza
+            // dönen taş başka bir refill ile hemen yeniden aktif olabilir.
+            SpecialChain.ChainContext pending = new();
+            List<int> columns = new();
+
+            if (matchGroup.IsSuperMatch)
+            {
+                effects.PlaySuperMatch();
+                GameManager.Instance.AddPoints(superMatchPoints);
+            }
+            else
+            {
+                effects.PlayMatch();
+                GameManager.Instance.AddPoints(matchPoints);
+            }
+
+            Potion survivor = matchGroup.IsSuperMatch ? matchGroup.ProtectedPotion : null;
+
+            if (survivor != null) survivor.SetMerging(true);
+
+            foreach (Potion item in matchGroup.ConnectedPotions)
+            {
+                if (item == null || item == survivor) continue;
+
+                Vector2Int cell = new(item.XIndex, item.YIndex);
+
+                // Aynı turda başka bir grup bu taşı zaten aldı.
+                if (grid.PotionAt(cell) != item) continue;
+
+                grid.Clear(cell);
+                refill.HoldColumn(cell.x);
+                columns.Add(cell.x);
+                pending.running++;
+
+                StartCoroutine(survivor != null
+                    ? MergeThenRelease(item, survivor, pending)
+                    : ShrinkThenBreak(item, pending));
+            }
+
+            if (survivor != null)
+            {
+                pending.running++;
+                StartCoroutine(TurnIntoSpecial(survivor, matchGroup, pending));
             }
 
             yield return new WaitUntil(() => pending.running == 0);
 
-            // Normal match'te şimdiye kadar kırılma tamamlanır tamamlanmaz refill
-            // başlıyordu. Çok kısa bu boşluk kırılma efektini okunur bırakır.
-            if (matchSettleDelay > 0f)
-            {
-                yield return new WaitForSeconds(matchSettleDelay);
-            }
+            foreach (int column in columns) refill.ReleaseColumn(column);
 
             refill.StartRefill();
+            resolvingGroups--;
+        }
 
-            // Cascade yalnızca tüm board yerleşince kontrol edilir. Gizli rezerv
-            // satırında bile hareket varsa, o taş bir sonraki refill'de görünür
-            // alana inebileceği için CheckBoard'u erken çalıştırmayız.
-            yield return new WaitUntil(() => !grid.AnyPotionMoving());
+        // Bütün taşları oturmuş ve dörtlü/beşliye büyüme ihtimali kalmamış gruplar.
+        private List<MatchResult> FindReadyMatches()
+        {
+            List<MatchResult> matches = matchFinder.FindAll();
+
+            matches.RemoveAll(match =>
+                !match.ConnectedPotions.TrueForAll(HasSettled) || match.ConnectedPotions.Exists(HasFallingTwin));
+
+            return matches;
+        }
+
+        // İniş yaylanması bitmeden kırılan taş, tahtaya hiç inmemiş gibi görünür.
+        private bool HasSettled(Potion potion) => Time.time - potion.SettledAt >= cascadeMatchDelay;
+
+        // Aynı renkten bir komşusu hâlâ düşen grup bekletilir; üçlü olarak erken
+        // kırılsaydı dörtlü ve beşliler (özel taşlar) hiç oluşamazdı.
+        private bool HasFallingTwin(Potion potion)
+        {
+            Vector2Int cell = new(potion.XIndex, potion.YIndex);
+
+            return IsFallingTwin(potion, cell + Vector2Int.up)
+                || IsFallingTwin(potion, cell + Vector2Int.down)
+                || IsFallingTwin(potion, cell + Vector2Int.left)
+                || IsFallingTwin(potion, cell + Vector2Int.right);
+        }
+
+        private bool IsFallingTwin(Potion potion, Vector2Int cell)
+        {
+            if (!BoardDefinition.IsPlayable(cell)) return false;
+
+            Potion neighbour = grid.PotionAt(cell);
+
+            return neighbour != null && neighbour.IsMoving && !neighbour.IsMerging
+                && neighbour.PotionType == potion.PotionType;
         }
 
         // Özel vuruş: sinematik oynar, zincir biter, sonra tahta dolar. false dönmesi
@@ -348,40 +425,50 @@ namespace Match3.Gameplay.Board
 
         // Patlama bittikten sonraki ortak kuyruk: boşalan hücreleri doldur,
         // yeni oluşan eşleşmeleri cascade et, tahtayı Idle'a bırak.
-        // Hem zincir hem süper bomba buraya iner — eskiden ikisinde kopyalanmıştı.
         private IEnumerator RefillAndCascade()
         {
             refill.StartRefill();
 
-            yield return new WaitUntil(() => !grid.AnyPotionMoving());
-
-            List<MatchResult> matchGroups = matchFinder.FindAll();
-
-            while (matchGroups.Count > 0)
-            {
-                yield return RemoveAndRefill(matchGroups);
-
-                matchGroups = matchFinder.FindAll();
-            }
+            yield return Cascade(null);
         }
 
-        // Normal eşleşmede taş anında kaybolmaz: önce hızlıca küçülür, sonra kırılır.
-        // RemoveAndRefill zaten taşların kapanmasını beklediği için ayrı zamanlama gerekmez.
+        // Normal eşleşme: kısa küçülme, kırılma, efektin okunacağı kadar boşluk.
         private IEnumerator ShrinkThenBreak(Potion item, SpecialChain.ChainContext pending)
         {
             yield return item.ShrinkOut();
 
             effects.SpawnDestroyParticle(item);
             ReturnPotionToPool(item);
+
+            if (matchSettleDelay > 0f) yield return new WaitForSeconds(matchSettleDelay);
+
             pending.running--;
         }
 
-        // Süper eşleşme: taş hayatta kalana varınca havuza döner; pending sayacı düşer.
-        private IEnumerator SuperMatchDestroy(Potion item, SpecialChain.ChainContext pending)
+        // Süper eşleşme: taş hayatta kalanın üstüne kayar ve havuza döner.
+        private IEnumerator MergeThenRelease(Potion item, Potion survivor, SpecialChain.ChainContext pending)
         {
+            effects.SpawnMergeStreak(item, survivor.transform.position - item.transform.position);
+            item.MergeInto(survivor.transform, superMatchMergeDuration);
+
             yield return new WaitUntil(() => !item.IsMoving);
 
             ReturnPotionToPool(item);
+            pending.running--;
+        }
+
+        // Taşlar üst üste binince korunan taş, şeklin verdiği özel taşa dönüşür. Uzun yatay
+        // eşleşme yatay roket (satır), uzun dikey eşleşme dikey roket (sütun) verir.
+        private IEnumerator TurnIntoSpecial(Potion survivor, MatchResult matchGroup, SpecialChain.ChainContext pending)
+        {
+            yield return new WaitForSeconds(superMatchMergeDuration);
+
+            survivor.BecomeSpecial(matchGroup.Reward.Value, vertical: matchGroup.Direction == MatchDirection.LongVertical);
+
+            effects.SpawnSpecialParticle(survivor);
+            survivor.PlayAppear();
+            survivor.SetMerging(false);
+
             pending.running--;
         }
 
@@ -408,92 +495,90 @@ namespace Match3.Gameplay.Board
             if (currentPotion == null || targetPotion == null) return false;
             if (currentPotion.IsMoving || targetPotion.IsMoving) return false;
 
-            return grid.PotionAt(new Vector2Int(currentPotion.XIndex, currentPotion.YIndex)) == currentPotion
-                && grid.PotionAt(new Vector2Int(targetPotion.XIndex, targetPotion.YIndex)) == targetPotion;
+            return IsOnBoard(currentPotion) && IsOnBoard(targetPotion);
+        }
+
+        private bool IsOnBoard(Potion potion)
+        {
+            return grid.PotionAt(new Vector2Int(potion.XIndex, potion.YIndex)) == potion;
         }
 
         // Takası uygular ve çözümlemeyi başlatır (testler de buradan girer).
         private void BeginSwap(Potion currentPotion, Potion targetPotion)
         {
+            openMoves++;
             DoSwap(currentPotion, targetPotion);
 
             StartCoroutine(ProcessMatches(currentPotion, targetPotion));
         }
 
-        // Grid'de ve dünyada takas. Aynı türden iki özel taş birleşiyorsa ikisi de
-        // buluşma noktasına gider: bomba iki hücrenin ortasında, roket hayatta kalanın
-        // hücresinde (uçan parçalar hücre merkezinden çıkmak zorunda).
-        private void DoSwap(Potion _currentPotion, Potion _targetPotion)
+        // Grid'de ve dünyada takas. İki özel taş birleşiyorsa ikisi de ev sahibinin hücresine
+        // gider: patlama ve uçan parçalar hücre merkezinden çıkar, ortada buluşsalar yarım
+        // hücre zıplardı.
+        private void DoSwap(Potion moved, Potion other)
         {
-            grid.Swap(_currentPotion, _targetPotion);
+            grid.Swap(moved, other);
 
-            Vector2 currentCellCenter = geometry.CellToWorld(new Vector2Int(_currentPotion.XIndex, _currentPotion.YIndex));
-            Vector2 targetCellCenter = geometry.CellToWorld(new Vector2Int(_targetPotion.XIndex, _targetPotion.YIndex));
+            // Grid, taşların tek doğruluk kaynağıdır: takas düşüş sırasında başlasa bile
+            // ara transform konumları değil, yeni hücre merkezleri hedeflenir.
+            Vector2 movedTarget = geometry.CellToWorld(moved.Cell);
+            Vector2 otherTarget = geometry.CellToWorld(other.Cell);
 
-            // Aynı türden iki özel taş birleşiyorsa ikisi de AYNI noktaya gider ve
-            // orada tam üst üste biner; ikincisi gizlenince tek taş kalmış gibi
-            // görünür. Kendi hücrelerine gitselerdi hiç örtüşmezlerdi.
-            //
-            // Buluşma noktası türe göre değişiyor. Bomba iki hücrenin ORTASINDA
-            // patlıyor. Roket ise hayatta kalan roketin HÜCRESİNDE birleşiyor,
-            // çünkü uçan parçalar hücre merkezinden çıkmak zorunda; ortada
-            // buluşsalardı animasyon biter bitmez yarım hücre zıplarlardı.
-            if (_currentPotion.PotionType == _targetPotion.PotionType &&
-                IsSpecial(_currentPotion))
+            if (SpecialCombos.Meet(moved, other))
             {
-                Vector2 meetPoint = _currentPotion.PotionType == PotionType.Bomb
-                    ? (currentCellCenter + targetCellCenter) * 0.5f
-                    : currentCellCenter;
-
-                currentCellCenter = meetPoint;
-                targetCellCenter = meetPoint;
+                movedTarget = otherTarget = geometry.CellToWorld(SpecialCombos.HostOf(moved, other).Cell);
             }
 
-            Vector3 currentTarget = new Vector3(currentCellCenter.x, currentCellCenter.y, _currentPotion.transform.position.z);
-            Vector3 targetTarget = new Vector3(targetCellCenter.x, targetCellCenter.y, _targetPotion.transform.position.z);
+            moved.MoveToTarget(movedTarget);
+            other.MoveToTarget(otherTarget);
+        }
 
-            // Düşüş sırasında swap başlasa bile ara transform konumlarını hedef yapma.
-            // Grid, taşların tek doğruluk kaynağıdır; iki taş da yeni hücre merkezine gider.
-            // Takasta iki taş da arkasında iz bırakır.
-            _currentPotion.MoveToTarget(currentTarget);
-            _targetPotion.MoveToTarget(targetTarget);
+        // Takas bitene kadar iki sütun doldurulmaz; yoksa altı boşalan taş yarı yolda
+        // takası bırakıp düşer ve diğeriyle üst üste binerdi. Bekleyen refill hemen
+        // ardından gelir; taşlar onunla inerse inişleri de beklenir.
+        private IEnumerator WaitForSwap(Potion first, Potion second)
+        {
+            int firstColumn = first.XIndex;
+            int secondColumn = second.XIndex;
 
+            refill.HoldColumn(firstColumn);
+            refill.HoldColumn(secondColumn);
+
+            yield return new WaitUntil(() => !first.IsMoving && !second.IsMoving);
+
+            refill.ReleaseColumn(firstColumn);
+            refill.ReleaseColumn(secondColumn);
+            refill.StartRefill();
+
+            while (first.IsMoving || second.IsMoving) yield return null;
         }
 
         // Takas yerleşince: iki taştan biri özelse ilgili zincir, değilse takasın
         // eşleşmeleri; eşleşme yoksa geri takas ve hamle harcanmaz. Sonunda bir hamle düşer.
         private IEnumerator ProcessMatches(Potion _currentPotion, Potion _targetPotion)
         {
-            // İki bomba birleşiyor: ikincisi süper bombayı besler ama kendisi patlamaz.
-            // Takas hareketi başlar başlamaz ekrandan kalkar, süper bombanın yanında
-            // durup duruyor gibi görünmesin. Board'da kaldığı için 7x7 taraması onu
-            // diğer taşlarla aynı anda havuza yollar.
-            // İkinci özel taşı burada GİZLEMİYORUZ. Erken gizlenirse oyuncu iki
-            // taşın buluştuğunu göremiyor; gizleme birleşme animasyonunu başlatan
-            // rutinlere taşındı (SuperBombExplod, DoubleRocketExplode).
-            yield return new WaitUntil(() => !_currentPotion.IsMoving && !_targetPotion.IsMoving);
+            int currentVersion = _currentPotion.PoolVersion;
+            int targetVersion = _targetPotion.PoolVersion;
+            PotionType currentType = _currentPotion.PotionType;
+            PotionType targetType = _targetPotion.PotionType;
 
-            // Takas edilen taşlardan biri özel mi? Roket önceliklidir: bombayla
-            // takas edilirse roket süpürür, yoldaki bombayı zaten zincire alır.
-            Potion specialToTrigger = null;
+            yield return WaitForSwap(_currentPotion, _targetPotion);
 
-            if (IsSpecial(_currentPotion)) specialToTrigger = _currentPotion;
-            if (IsSpecial(_targetPotion)) specialToTrigger = _targetPotion;
+            // Süren başka bir cascade ya da patlama, iner inmez taşlardan birini almış
+            // olabilir (havuza döndü ya da özel taşa dönüştü). Takas işini görmüştür:
+            // geri alınmaz, o taş yeniden kullanılmaz.
+            if (_currentPotion.PoolVersion != currentVersion || _targetPotion.PoolVersion != targetVersion ||
+                _currentPotion.PotionType != currentType || _targetPotion.PotionType != targetType ||
+                !IsOnBoard(_currentPotion) || !IsOnBoard(_targetPotion))
+            {
+                yield return RefillAndCascade();
+                yield return SpendMove();
+                yield break;
+            }
 
-            if (_currentPotion.PotionType == PotionType.Rocket) specialToTrigger = _currentPotion;
-            if (_targetPotion.PotionType == PotionType.Rocket) specialToTrigger = _targetPotion;
-
-            bool bothBombs = _currentPotion.PotionType == PotionType.Bomb && _targetPotion.PotionType == PotionType.Bomb;
-            bool bothRockets = _currentPotion.PotionType == PotionType.Rocket && _targetPotion.PotionType == PotionType.Rocket;
-
-            // İki bomba süper bomba, iki roket artı roket, tek özel taş kendi zinciri.
-            // Üçünde de patlama, refill ve cascade tamamen biter; normal CheckBoard
-            // ve geri swap çalışmaz.
-            IEnumerator specialResolution =
-                bothBombs ? specialChain.SuperBombExplode(_currentPotion, _targetPotion)
-                : bothRockets ? specialChain.DoubleRocketExplode(_currentPotion, _targetPotion)
-                : specialToTrigger != null ? specialChain.ExplodeChain(specialToTrigger)
-                : null;
+            // Özel taş varsa onun işi: patlama, refill ve cascade tamamen biter; normal
+            // eşleşme ve geri takas çalışmaz.
+            IEnumerator specialResolution = specialCombos.Resolve(_currentPotion, _targetPotion);
 
             if (specialResolution != null)
             {
@@ -512,30 +597,30 @@ namespace Match3.Gameplay.Board
 
                 if (matchGroups.Count == 0)
                 {
+                    openMoves--;
+
+                    // Beklerken altları boşalıp ayrı hücrelere indilerse geri alınacak
+                    // bir takas kalmamıştır.
+                    if (!IsAdjacent(_currentPotion, _targetPotion))
+                    {
+                        yield return Cascade(null);
+                        yield break;
+                    }
+
                     // Geçersiz takas: geri al, hamle harcanmaz.
                     DoSwap(_currentPotion, _targetPotion);
 
-                    yield return new WaitUntil(() => !_currentPotion.IsMoving && !_targetPotion.IsMoving);
+                    yield return WaitForSwap(_currentPotion, _targetPotion);
 
+                    // Takas sırasında bekletilen refill yeni eşleşme kurmuş olabilir.
+                    yield return Cascade(null);
                     yield break;
                 }
 
-                // İlk tur takasın grupları; sonraki turlar tahta durunca tüm tahta.
-                while (matchGroups.Count > 0)
-                {
-                    yield return RemoveAndRefill(matchGroups);
-
-                    matchGroups = matchFinder.FindAll();
-                }
+                yield return Cascade(matchGroups);
             }
 
-            GameManager.Instance.ProcessTurn();
-        }
-
-        // Bomba veya roket mi?
-        private static bool IsSpecial(Potion potion)
-        {
-            return potion.PotionType == PotionType.Bomb || potion.PotionType == PotionType.Rocket;
+            yield return SpendMove();
         }
 
         // Yatay ya da dikey komşu mu?

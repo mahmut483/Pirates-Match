@@ -28,6 +28,15 @@ namespace Match3.Backend
         private FirebaseAuth auth;
         private FirebaseFirestore db;
 
+        // Editörde Play kodu baştan yüklemeden açılıyor (Enter Play Mode Options); önceki
+        // oyundan kalan statik değerler bu yüzden elle sıfırlanır.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Instance = null;
+            UserReady = null;
+        }
+
         private void Awake()
         {
             if (Instance != null && Instance != this)

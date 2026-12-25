@@ -1,3 +1,4 @@
+using UnityEngine;
 
 namespace Match3.Levels
 {
@@ -8,5 +9,14 @@ namespace Match3.Levels
     {
         public static LevelData selectedLevel;
         public static LevelCatalog catalog;
+
+        // Editörde Play kodu baştan yüklemeden açılıyor (Enter Play Mode Options); önceki
+        // oyundan kalan statik değerler bu yüzden elle sıfırlanır.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            selectedLevel = null;
+            catalog = null;
+        }
     }
 }

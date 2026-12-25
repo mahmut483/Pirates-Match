@@ -9,6 +9,9 @@ namespace Match3.Gameplay.Board
         public const int SpawnHeight = 7;
         public const int TotalHeight = VisibleHeight + SpawnHeight;
 
+        // Bir hücrenin dünya birimi cinsinden kenarı.
+        public const float CellSize = 0.575f;
+
         public static bool IsPlayable(Vector2Int cell)
         {
             return cell.x >= 0 && cell.x < VisibleWidth &&

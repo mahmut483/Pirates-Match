@@ -48,6 +48,17 @@ namespace Match3.Gameplay.Session
             TryWin();
         }
 
+        // Bu tür hâlâ toplanıyor mu? Pervane önce bunları hedefler.
+        public bool IsWanted(PotionType type)
+        {
+            foreach (PotionGoal goal in goals)
+            {
+                if (goal.potionType == type && goal.amount > 0) return true;
+            }
+
+            return false;
+        }
+
         // Hamle harcandı; oyun bitmişse dokunulmaz, sıfıra inince kaybedilir.
         public void EndTurn()
         {

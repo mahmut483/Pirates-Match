@@ -1,5 +1,4 @@
 using System.Collections;
-using CartoonFX;
 using UnityEngine;
 
 namespace Match3.Gameplay.Potions
@@ -13,80 +12,62 @@ namespace Match3.Gameplay.Potions
         public PotionType PotionType { get => potionType; set => potionType = value; }
         public int XIndex { get; private set; }
         public int YIndex { get; private set; }
+        public Vector2Int Cell => new(XIndex, YIndex);
 
         // Hareket bitene kadar true; tahta bu taşı eşleşmeye ve refill'e katmaz.
-        public bool IsMoving { get; private set; }
+        public bool IsMoving => isMoving || IsMerging;
+        private bool isMoving;
+
+        // Birleşmenin ortasındaki taş (süper eşleşmede korunan taş, birleşen iki özel
+        // taş) kilitlidir: eşleşmez, takas edilmez, patlamalardan etkilenmez.
+        public bool IsMerging { get; private set; }
 
         private float swapSpeed = .12f;
 
         [Header("Düşüş hareketi")]
-        [Tooltip("Düşüşün BAŞLANGIÇ hızı (birim/sn). Bir hücre 0.575 birim; bir hücrelik düşüş neredeyse bu hızda biter.")]
-        [SerializeField, Min(0.01f)] private float fallSpeed = 13f;
+        [Tooltip("Düşüşün BAŞLANGIÇ hızı (birim/sn). Bir hücre 0.575 birim.")]
+        [SerializeField, Min(0.01f)] private float fallSpeed = 2.7f;
 
-        [Tooltip("Düşerken saniyede kazanılan hız. Uzun düşüşler hızlanır, bir hücrelik düşüşte fark edilmez.")]
-        [SerializeField, Min(0f)] private float fallGravity = 30f;
+        [Tooltip("Düşerken saniyede kazanılan hız. Uzun düşüşler belirgin hızlanır.")]
+        [SerializeField, Min(0f)] private float fallGravity = 16.1f;
 
         [Tooltip("Düşüşün aşamayacağı üst hız.")]
-        [SerializeField, Min(0.01f)] private float maxFallSpeed = 20f;
+        [SerializeField, Min(0.01f)] private float maxFallSpeed = 12f;
 
-        [Tooltip("Üst hızda Y çarpanı; X ters oranda incelir. Hız arttıkça esneme büyür, yere değince sıfırlanır.")]
-        [SerializeField, Min(1f)] private float fallStretch = 1.08f;
+        [Tooltip("Hızlı düşen taş Y'de bu kadar uzar, X'te neredeyse aynı oranda incelir. Hızla büyür.")]
+        [SerializeField, Range(0f, 0.3f)] private float airStretch = 0.04f;
+
+        // Esnemenin ve inişin tam şiddete ulaştığı hız (birim/sn): dört hücrelik düşüş.
+        private const float FullImpactSpeed = 9.4f;
+
+        [Header("İniş")]
+        [Tooltip("Değdiği anda Y ekseninde basılma oranı. İki kare sürer, alt kenar yerinden oynamaz.")]
+        [SerializeField, Range(0f, 0.1f)] private float landingSquash = 0.03f;
+
+        [Tooltip("Dört hücrelik düşüşten sonra taşın kalkıp oturduğu yükseklik (birim). Bir hücre 0.575.")]
+        [SerializeField, Min(0f)] private float landingBounce = 0.021f;
+
+        [Tooltip("Kalkıp oturmanın süresi.")]
+        [SerializeField, Min(0.01f)] private float landingDuration = 0.22f;
 
         [SerializeField] private GameObject selectedVisual;
-        [SerializeField] private GameObject bomb;
 
-        // Bombanın kıvılcımlarını PotionBoard elle yeniden başlatıyor; aramanın
-        // taşın tamamında değil, YALNIZCA bombanın altında yapılması gerekiyor.
-        public GameObject BombObject => bomb;
+        [Header("Özel taş modelleri")]
+        [SerializeField] private BombModel bomb;
+        [SerializeField] private RocketModel rocket;
+        [SerializeField] private PropellerModel propeller;
+        [SerializeField] private LightBallModel lightBall;
 
-        // Bombanın yere düşen gölgesi. bomb'un child'ı DEĞİL (onun animasyonlu
-        // transformunu miras almasın diye), o yüzden aç/kapa işi elle yapılır.
-        // Yalnızca süper bomba patlarken görünür; onu PotionBoard açar, burası
-        // her durum değişiminde kapatarak temiz bir başlangıç garantiler.
-        [SerializeField] private GameObject bombShadow;
-
-        // Süper bomba patlarken PotionBoard açar. Kapalı bir Animator'de
-        // HasState çalışmadığı için gölgenin adıyla açılması gerekiyor.
-        public GameObject BombShadow => bombShadow;
-
-        // Roket: gövde ile sağa/sola uçan iki parça. Parçalar taşın çocuğu olduğu
-        // için taş, süpürme bitene kadar havuza yollanmaz.
-        [SerializeField] private GameObject rocket;
-        [SerializeField] private GameObject rocketRight;
-        [SerializeField] private GameObject rocketLeft;
-
-        // Parçaların prefabdaki yeri. Süpürme sırasında dünya konumları değiştiği
-        // için havuza dönerken buraya geri konur; yoksa taş yeniden kullanıldığında
-        // parçalar tahtanın ortasında bir yerde kalır.
-        private Vector3 rocketRightHome;
-        private Vector3 rocketLeftHome;
-
-        // Prefabdaki rotasyonlar. Dikey roket bunların üstüne 90° ekler; Left'in
-        // prefabdaki 180°'si (aynalama) korunmalı, o yüzden üstüne yazılmaz.
-        private Quaternion rocketHomeRot;
-        private Quaternion rocketRightHomeRot;
-        private Quaternion rocketLeftHomeRot;
-
-        // Dikey roket sütun temizler; PotionBoard ateşlerken buna bakar.
+        // Dikey roket sütun temizler; SpecialChain ateşlerken buna bakar.
         public bool IsVerticalRocket { get; private set; }
 
-        // Taşın kendi sprite'ı, potionVisual adlı ÇOCUKTA. Kök yalnızca konum ve
-        // mantık taşır; sprite ile iniş animasyonunun Animator'ü çocukta durur.
-        // Böylece kodun köke yazdığı ölçek (düşüş esnemesi, eşleşme küçülmesi)
-        // ile Animator'ün çocuğa yazdığı ölçek üst üste yazılmaz, çarpılır.
+        // Taşın kendi sprite'ı, potionVisual adlı ÇOCUKTA. Kök konumu, mantığı ve
+        // koddan sürülen ölçeği (düşüş, iniş, küçülme) taşır.
         //
-        // Bombaya dönüşünce gizlenir: bombanın saydam kenarlarından alttaki renk
+        // Özel taşa dönüşünce gizlenir: modelin saydam kenarlarından alttaki renk
         // sızmasın diye. Boş bırakılırsa ilk bulunan çocuk sprite'ı alınır.
         [Tooltip("Taşın sprite'ını taşıyan çocuk. Boşsa hiyerarşideki ilk SpriteRenderer.")]
         [SerializeField] private SpriteRenderer potionVisual;
-
-        // İniş animasyonu potionVisual üzerindeki Animator'de. Kod yalnızca
-        // state'i tetikler; ölçeği ve konumu klip yönetir, kökle çakışmaz.
-        [Tooltip("potionVisual Animator'ündeki iniş state'inin adı.")]
-        [SerializeField] private string landingState = "PotionLanding";
-
-        private Animator visualAnimator;
-        private int landingStateHash;
 
         [Header("Takas dumanı")]
         [SerializeField] private GameObject swapSmoke;
@@ -109,8 +90,12 @@ namespace Match3.Gameplay.Potions
         // Takas yönüne göre hesaplanan dönüş; duman hareketin tersinde kalır.
         private Quaternion swapSmokeRot = Quaternion.identity;
 
-        [Tooltip("Eşleşen taşın kırılmadan önce sıfıra küçülme süresi.")]
+        [Header("Eşleşme")]
+        [Tooltip("Eşleşen taşın kırılmadan önceki küçülme süresi.")]
         [SerializeField, Min(0f)] private float matchShrinkDuration = 0.09f;
+
+        [Tooltip("Taş bu ölçeğe inince kaybolur ve yerini kırılma efekti alır.")]
+        [SerializeField, Range(0f, 1f)] private float matchShrinkScale = 0.5f;
 
         // Prefabdaki ölçek. Küçülme hep bunun üzerine uygulanır ki havuzdan
         // çıkan taş bir öncekinin ölçeğini taşımasın.
@@ -119,13 +104,29 @@ namespace Match3.Gameplay.Potions
         // Çalışan hareket coroutine'i. Yeni hedef verilmeden önce durdurulur.
         private Coroutine moveRoutine;
 
+        // İniş yaylanması; hareketten bağımsızdır.
+        private Coroutine landingRoutine;
+
+        // Yaylanmanın döneceği yer. Yerel, çünkü Cannon o sırada tahtayı kaydırabilir.
+        private Vector3 landingRest;
+
+        // İniş yaylanmasının bittiği an; düşerken ve yaylanırken sonsuz. Cascade taşı
+        // ancak oturduktan sonra eşleştirir, yoksa inişi görülmeden kırılır.
+        public float SettledAt { get; private set; } = float.NegativeInfinity;
+
+        // Süren düşüş. Taş havadayken altı yeniden boşalırsa yalnızca hedef değişir,
+        // hızı korunur; yoksa havada durup yeniden başlardı. Hedef yereldir, çünkü Cannon o
+        // sırada tahtayı kaydırabilir.
+        private bool isFalling;
+        private Vector3 fallTarget;
+        private float fallVelocity;
+        private Potion fallBelow;
+        private float fallSpacing;
+
         private void Awake()
         {
             originalPotionType = potionType;
             baseScale = transform.localScale;
-
-            if (rocketRight != null) rocketRightHome = rocketRight.transform.localPosition;
-            if (rocketLeft != null) rocketLeftHome = rocketLeft.transform.localPosition;
 
             if (swapSmoke != null)
             {
@@ -134,33 +135,20 @@ namespace Match3.Gameplay.Potions
                 swapSmokeHomeRot = swapSmoke.transform.localRotation;
             }
 
-            if (rocket != null) rocketHomeRot = rocket.transform.localRotation;
-            if (rocketRight != null) rocketRightHomeRot = rocketRight.transform.localRotation;
-            if (rocketLeft != null) rocketLeftHomeRot = rocketLeft.transform.localRotation;
-
             if (potionVisual == null) potionVisual = GetComponentInChildren<SpriteRenderer>();
-            if (potionVisual != null) visualAnimator = potionVisual.GetComponent<Animator>();
-
-            landingStateHash = Animator.StringToHash(landingState);
-
-            // Potion kökü havuzdan tekrar kullanılıyor. Cartoon FX'in varsayılan
-            // Destroy davranışı, roket izi durunca child efekt objesini kalıcı olarak
-            // siliyor; sonraki kullanımda hem eksik referans hem de yarım roket kalıyor.
-            foreach (CFXR_Effect effect in GetComponentsInChildren<CFXR_Effect>(true))
-            {
-                effect.clearBehavior = CFXR_Effect.ClearBehavior.None;
-            }
         }
 
         public void SetSelectedVisual(bool isPressing)
         {
             // Özel taşlarda (bomba, roket) çerçeve gösterilmez: çerçeve mücevher
             // boyutunda ve özel görselin arkasında kalıyor.
-            bool isSpecial = potionType == PotionType.Bomb || potionType == PotionType.Rocket;
-
-            if (selectedVisual != null) selectedVisual.SetActive(isPressing && !isSpecial);
+            if (selectedVisual != null) selectedVisual.SetActive(isPressing && !potionType.IsSpecial());
         }
 
+
+        // Taş her havuza dönüşünde artar. Beklerken elde tutulan bir referansın hâlâ
+        // aynı taşı gösterip göstermediği buradan anlaşılır.
+        public int PoolVersion { get; private set; }
 
         public void SetIndices(int x, int y)
         {
@@ -168,125 +156,140 @@ namespace Match3.Gameplay.Potions
             YIndex = y;
         }
 
-        // Takas hareketi; taş arkasında duman izi bırakır. Süper eşleşmedeki
-        // birleşme MoveToTargetAtSpeed kullanır, orada iz yok.
+        // Takas hareketi; taş arkasında duman izi bırakır.
         public void MoveToTarget(Vector2 targetPos)
         {
             StartMove(targetPos, swapSpeed, showSmoke: true);
         }
 
-        public void MoveToTargetAtSpeed(
-            Vector2 targetPos,
-            float unitsPerSecond,
-            float minDuration,
-            float maxDuration)
+        // Süper eşleşme: taş, korunan taşa doğru sabit hızla kayar. Konum yerine
+        // taşın kendisi izlenir; o sırada bir hücre inerse buluşma noktası da iner.
+        public void MergeInto(Transform target, float duration)
         {
-            float distance = Vector2.Distance(transform.position, targetPos);
-            float duration = distance / Mathf.Max(0.01f, unitsPerSecond);
-            StartMove(targetPos, Mathf.Clamp(duration, minDuration, maxDuration));
+            StopMove();
+            StopLanding();
+            SetGemOrder(SlidingOrder);
+            moveRoutine = StartCoroutine(MergeCoroutine(target, duration));
         }
 
-        public void BecomeBomb()
+        // Taşlar tam üst üste binmeden, yolun bu kadarında özel taş doğar.
+        private const float MergeReach = 0.8f;
+
+        // Kayan taş, yerinde duran ve düşen taşların önünden geçer. Havuza dönünce sıfırlanır.
+        private const int SlidingOrder = 1;
+
+        private void SetGemOrder(int order)
         {
-            potionType = PotionType.Bomb;
-            bomb.SetActive(true);
-
-            if (bombShadow != null) bombShadow.SetActive(false);
-
-            // Bomba açıkken taşın görseli kapalı; ClearSpecial geri açar.
-            if (potionVisual != null) potionVisual.enabled = false;
-
-            // Durum değişirken açık kalmış seçim çerçevesi kalmasın.
-            if (selectedVisual != null) selectedVisual.SetActive(false);
+            if (potionVisual != null) potionVisual.sortingOrder = order;
         }
 
-        // BecomeBomb'un roket karşılığı. Uzun eşleşmede korunan taş buraya girer:
-        // yatay eşleşme yatay roket (satır), dikey eşleşme dikey roket (sütun).
-        // Dikey roket ayrı bir görsel değil, aynı üç obje 90° döndürülmüş hali —
-        // üçü de taşın merkezinde ve pivot'ları ortada, dönüş yerinde kalır.
-        public void BecomeRocket(bool vertical)
+        // Birleşme kilidi. Havuza dönen taşta kendiliğinden kalkar.
+        public void SetMerging(bool merging) => IsMerging = merging;
+
+        // Eşleşmede korunan ya da ışık topunun çarptığı taş özel taşa dönüşür.
+        // vertical yalnızca rokette anlamlıdır: dikey roket sütunu, yatay roket satırı temizler.
+        public void BecomeSpecial(PotionType type, bool vertical = false)
         {
-            potionType = PotionType.Rocket;
-            IsVerticalRocket = vertical;
+            potionType = type;
+            IsVerticalRocket = type == PotionType.Rocket && vertical;
 
-            Quaternion turn = vertical ? Quaternion.Euler(0f, 0f, 90f) : Quaternion.identity;
+            rocket.SetVertical(IsVerticalRocket);
+            Model.gameObject.SetActive(true);
+            HideGem();
+        }
 
-            if (rocket != null)
-            {
-                rocket.SetActive(true);
-                rocket.transform.localRotation = turn * rocketHomeRot;
-            }
+        private SpecialModel Model => potionType switch
+        {
+            PotionType.Bomb => bomb,
+            PotionType.Rocket => rocket,
+            PotionType.Propeller => propeller,
+            PotionType.LightBall => lightBall,
+            _ => null
+        };
 
-            if (rocketRight != null)
-            {
-                rocketRight.SetActive(false);
-                rocketRight.transform.localRotation = turn * rocketRightHomeRot;
-            }
-
-            if (rocketLeft != null)
-            {
-                rocketLeft.SetActive(false);
-                rocketLeft.transform.localRotation = turn * rocketLeftHomeRot;
-            }
-
+        // Özel modelin arkasından taşın rengi ya da seçim çerçevesi sızmasın;
+        // ClearSpecial geri açar.
+        private void HideGem()
+        {
             if (potionVisual != null) potionVisual.enabled = false;
             if (selectedVisual != null) selectedVisual.SetActive(false);
         }
 
-        // Roket ateşlenir: gövde kapanır, iki parça açılır.
-        // Parçaları satır boyunca PotionBoard sürükler.
-        public void SplitRocket()
+        // Yeni özel taşın oluşma gösterisi.
+        public void PlayAppear() => Model.Appear();
+
+        // Süper bomba: iki bomba tek ve büyük bir bomba olur, fitili bu sürede yanar.
+        public void IgniteSuperBomb(float duration) => bomb.Ignite(duration, swell: true);
+
+        // Çift roket: bu taş ikizini de çizer, ikisi bu sürede birbirinin çevresinde döner.
+        public void MergeRockets(float duration) => rocket.Merge(duration);
+
+        // Roket + bomba: hangisi olursa olsun bu taş ikisini de çizer.
+        public void LoadVolley(float duration)
         {
-            if (rocket != null) rocket.SetActive(false);
-            if (rocketRight != null) rocketRight.SetActive(true);
-            if (rocketLeft != null) rocketLeft.SetActive(true);
+            bomb.gameObject.SetActive(true);
+            rocket.gameObject.SetActive(true);
+
+            bomb.Load(duration);
+            rocket.Load(duration);
         }
 
-        public Transform RocketRight => rocketRight != null ? rocketRight.transform : null;
-        public Transform RocketLeft => rocketLeft != null ? rocketLeft.transform : null;
+        // Işık topu şimşek atmaya başlar; havuza dönene kadar döner.
+        public void ChargeLightBall() => lightBall.Charge();
 
         // Havuza dönerken çağrılır. Taş hangi özel tipteyse yalnızca onu kapatmak
-        // yetmez — diğerinin görseli açık kalıp bir sonraki kullanımda ortaya çıkar.
+        // yetmez — birleşirken açılan diğer modeller bir sonraki kullanımda ortaya çıkar.
         public void ClearSpecial()
         {
             potionType = originalPotionType;
+            IsMerging = false;
+            PoolVersion++;
 
-            if (bomb != null) bomb.SetActive(false);
-            if (bombShadow != null) bombShadow.SetActive(false);
             IsVerticalRocket = false;
 
             StopSwapSmoke();
+            SetGemOrder(0);
 
-            if (rocket != null)
-            {
-                rocket.SetActive(false);
-                rocket.transform.localRotation = rocketHomeRot;
-            }
-
-            if (rocketRight != null)
-            {
-                rocketRight.SetActive(false);
-                rocketRight.transform.localPosition = rocketRightHome;
-                rocketRight.transform.localRotation = rocketRightHomeRot;
-            }
-
-            if (rocketLeft != null)
-            {
-                rocketLeft.SetActive(false);
-                rocketLeft.transform.localPosition = rocketLeftHome;
-                rocketLeft.transform.localRotation = rocketLeftHomeRot;
-            }
+            bomb.gameObject.SetActive(false);
+            rocket.gameObject.SetActive(false);
+            propeller.gameObject.SetActive(false);
+            lightBall.gameObject.SetActive(false);
 
             if (potionVisual != null) potionVisual.enabled = true;
             if (selectedVisual != null) selectedVisual.SetActive(false);
         }
 
-        public void MoveToDown(Vector2 targetPos, float startDelay = 0f)
+        // below: aynı sütunda bir alttaki taş. Ondan hızlı düşen taş içine girmez,
+        // bir hücre (spacing) gerisinde kalır.
+        public void MoveToDown(Vector2 targetPos, float startDelay, Potion below, float spacing)
         {
-            if (moveRoutine != null) StopCoroutine(moveRoutine);
+            fallTarget = ToLocal(targetPos);
+            fallBelow = below;
+            fallSpacing = spacing;
 
-            transform.localScale = baseScale;
-            moveRoutine = StartCoroutine(FallCoroutine(targetPos, startDelay));
+            if (isFalling) return;
+
+            // Birleşirken gizlenmiş özel taş: coroutine çalışamaz, doğrudan yerine geçer.
+            if (!isActiveAndEnabled)
+            {
+                transform.localPosition = fallTarget;
+                return;
+            }
+
+            StopMove();
+            StopLanding();
+            isFalling = true;
+            SettledAt = float.PositiveInfinity;
+            moveRoutine = StartCoroutine(FallCoroutine(startDelay));
+        }
+
+        // Dünya konumunun tahtadaki yerel karşılığı; taşın derinliği korunur.
+        private Vector3 ToLocal(Vector2 worldPosition) =>
+            transform.parent.InverseTransformPoint(new Vector3(worldPosition.x, worldPosition.y, transform.position.z));
+
+        public void SetFallBelow(Potion below)
+        {
+            if (isFalling) fallBelow = below;
         }
 
         // Taş hareket hâlindeyken yeni bir hedef alabiliyor (cascade sürerken yapılan
@@ -295,29 +298,60 @@ namespace Match3.Gameplay.Potions
         // Bu yüzden yeni hareket başlamadan önce eskisi kesilir.
         private void StartMove(Vector2 targetPos, float duration, bool showSmoke = false)
         {
-            if (moveRoutine != null) StopCoroutine(moveRoutine);
-
-            transform.localScale = baseScale;
+            StopMove();
+            StopLanding();
             moveRoutine = StartCoroutine(MoveCoroutine(targetPos, duration, showSmoke));
+        }
+
+        private void StopMove()
+        {
+            if (moveRoutine != null) StopCoroutine(moveRoutine);
+            if (isFalling) SettledAt = Time.time;
+
+            moveRoutine = null;
+            isMoving = false;
+            isFalling = false;
+            fallVelocity = 0f;
+            fallBelow = null;
+        }
+
+        private void StopLanding()
+        {
+            if (landingRoutine != null)
+            {
+                StopCoroutine(landingRoutine);
+                transform.localPosition = landingRest;
+                SettledAt = Time.time;
+            }
+
+            landingRoutine = null;
+            SetShape(0f);
+        }
+
+        // Pozitif: uzun ve ince, negatif: basık ve geniş.
+        private void SetShape(float stretch)
+        {
+            transform.localScale = new Vector3(
+                baseScale.x * (1f - stretch * 0.8f),
+                baseScale.y * (1f + stretch),
+                baseScale.z);
         }
 
         // Havuza dönerken obje kapanır ve coroutine'ler durur; elde kalan referans
         // temizlenmezse taş yeniden kullanıldığında geçersiz bir handle taşır.
         private void OnDisable()
         {
-            moveRoutine = null;
-            IsMoving = false;
-            // Küçülme yarıda kalmış olabilir; havuzdan çıkarken temiz başlasın.
-            transform.localScale = baseScale;
+            StopMove();
+            StopLanding();
         }
 
         private IEnumerator MoveCoroutine(Vector2 targetPos, float duration, bool showSmoke = false)
         {
-            IsMoving = true;
+            isMoving = true;
 
             float elapsed = 0f;
-            Vector3 startPos = transform.position;
-            Vector3 target = new(targetPos.x, targetPos.y, startPos.z);
+            Vector3 startPos = transform.localPosition;
+            Vector3 target = ToLocal(targetPos);
 
             if (showSmoke) StartSwapSmoke(target - startPos);
 
@@ -327,129 +361,142 @@ namespace Match3.Gameplay.Potions
 
                 float t = Mathf.Clamp01(elapsed / duration);
 
-                transform.position = Vector3.Lerp(startPos, target, t);
+                transform.localPosition = Vector3.Lerp(startPos, target, t);
 
                 if (showSmoke) DriveSwapSmoke(t);
 
                 yield return null;
             }
-            transform.position = target;
+            transform.localPosition = target;
 
             if (showSmoke) StopSwapSmoke();
 
             // Taş hedefine vardı: tahta mantığı buradan itibaren serbest.
-            IsMoving = false;
+            isMoving = false;
             moveRoutine = null;
         }
 
-        // Sabit süreli Lerp yerine fiziksel hız eğrisi kullanılır: uzun düşüş
-        // hızlanır ama bir üst hızı geçmez. Bu, dikey roketten sonra taşların
-        // sekiz hücreyi tek hücreyle aynı sürede geçmesini engeller.
-        private IEnumerator FallCoroutine(Vector2 targetPos, float startDelay)
+        private IEnumerator MergeCoroutine(Transform target, float duration)
         {
-            IsMoving = true;
+            isMoving = true;
 
-            if (startDelay > 0f)
+            Vector3 start = transform.localPosition;
+
+            for (float elapsed = 0f; elapsed < duration;)
             {
-                yield return new WaitForSeconds(startDelay);
-            }
-
-            Vector3 start = transform.position;
-            Vector3 target = new(targetPos.x, targetPos.y, start.z);
-            float distance = Vector2.Distance(start, target);
-
-            if (distance <= Mathf.Epsilon)
-            {
-                transform.position = target;
-                IsMoving = false;
-                moveRoutine = null;
-                yield break;
-            }
-
-            // Taş fallSpeed ile başlar ve yerçekimiyle maxFallSpeed'e kadar
-            // hızlanır. Bir hücrelik düşüş hızlanmaya fırsat bulamadan biter, üç
-            // ve daha uzunu belirgin şekilde hızlanır. Sabit hızda uzun düşüş
-            // "havada asılı" görünüyordu: göz düşen nesnenin hızlanmasını bekliyor.
-            float velocity = fallSpeed;
-            float travelled = 0f;
-
-            while (travelled < distance)
-            {
-                velocity = Mathf.Min(maxFallSpeed, velocity + fallGravity * Time.deltaTime);
-                travelled = Mathf.Min(distance, travelled + velocity * Time.deltaTime);
-
-                transform.position = Vector3.LerpUnclamped(start, target, travelled / distance);
-
-                // Esneme hızla büyür: bir hücrelik düşüş neredeyse hiç esnemez,
-                // hızlanan uzun düşüş belirgin uzar. Sabit esneme kısa düşüşte
-                // ilk karede "pat" diye açılıp kapanıyordu.
-                float stretch = Mathf.Lerp(1f, fallStretch, velocity / maxFallSpeed);
-                transform.localScale = new Vector3(baseScale.x / stretch, baseScale.y * stretch, baseScale.z);
-
                 yield return null;
-            }
-
-            transform.position = target;
-            transform.localScale = baseScale;
-
-            // Yere değdi: iniş animasyonu. Animator çocuğu ezer, kök buna karışmaz.
-            // Animasyon bitene kadar taş hâlâ "hareket ediyor" sayılır; böylece
-            // CheckBoard tahtadaki son taşın inişi tamamlanmadan çalışmaz ve
-            // eşleşen taş esnerken küçülmeye başlamaz. Sıra: düş, in, sonra kırıl.
-            if (visualAnimator != null && visualAnimator.isActiveAndEnabled)
-            {
-                visualAnimator.Play(landingStateHash, 0, 0f);
-
-                // Play bir sonraki karede işlenir; state bilgisi ondan sonra doğru.
-                yield return null;
-
-                while (IsPlayingLanding())
-                {
-                    yield return null;
-                }
-            }
-
-            // Taş hücresine vardı ve inişi bitti: tahta mantığı buradan itibaren serbest.
-            IsMoving = false;
-            moveRoutine = null;
-        }
-
-        // Klip biter bitmez false döner: Exit üzerinden Idle'a geçtiyse state
-        // değişmiştir, geçiş yoksa normalizedTime 1'i aşmıştır.
-        private bool IsPlayingLanding()
-        {
-            AnimatorStateInfo state = visualAnimator.GetCurrentAnimatorStateInfo(0);
-
-            return state.shortNameHash == landingStateHash && state.normalizedTime < 1f;
-        }
-
-        // Eşleşen taş kırılmadan önce hızlıca sıfıra küçülür.
-        // Havuza dönerken OnDisable ölçeği zaten baseScale'e sıfırlıyor.
-        public IEnumerator ShrinkOut()
-        {
-            // Düşüş/squash coroutine'i de ölçeğe yazıyor; ikisi çakışmasın.
-            if (moveRoutine != null)
-            {
-                StopCoroutine(moveRoutine);
-                moveRoutine = null;
-                IsMoving = false;
-            }
-
-            float elapsed = 0f;
-            Vector3 from = transform.localScale;
-
-            while (elapsed < matchShrinkDuration)
-            {
                 elapsed += Time.deltaTime;
 
-                float t = Mathf.Clamp01(elapsed / matchShrinkDuration);
+                float t = Mathf.Clamp01(elapsed / duration);
 
-                transform.localScale = Vector3.Lerp(from, Vector3.zero, t);
+                Vector3 end = new(target.localPosition.x, target.localPosition.y, start.z);
+                transform.localPosition = Vector3.Lerp(start, end, t * MergeReach);
+            }
+
+            isMoving = false;
+            moveRoutine = null;
+        }
+
+        // Taş fallSpeed ile bırakılır, yerçekimiyle hızlanır, hızlandıkça uzar ve
+        // hücresine değince yaylanır. Yaylanma hareketi uzatmaz: taş değdiği anda
+        // tahta mantığı serbesttir.
+        private IEnumerator FallCoroutine(float startDelay)
+        {
+            isMoving = true;
+
+            // Kareye yuvarlanır: WaitForSeconds her taşta bir kare fazla bekliyor, sütunun
+            // ilk iki taşının arası diğerlerinden açık kalıyordu.
+            float startAt = Time.time + startDelay - Time.deltaTime * 0.5f;
+
+            while (Time.time < startAt) yield return null;
+
+            fallVelocity = fallSpeed;
+
+            while (transform.localPosition != fallTarget)
+            {
+                fallVelocity = Mathf.Min(maxFallSpeed, fallVelocity + fallGravity * Time.deltaTime);
+
+                Vector3 next = Vector3.MoveTowards(transform.localPosition, fallTarget, fallVelocity * Time.deltaTime);
+
+                if (IsFallingInto(fallBelow, next.y))
+                {
+                    // Zaten fazla yaklaşmışsa yukarı sıçramaz, alttaki uzaklaşana kadar bekler.
+                    next.y = Mathf.Min(transform.localPosition.y, fallBelow.transform.localPosition.y + fallSpacing);
+                    fallVelocity = Mathf.Min(fallVelocity, fallBelow.fallVelocity);
+                }
+
+                transform.localPosition = next;
+                SetShape(airStretch * Impact(fallVelocity));
+
+                if (next != fallTarget) yield return null;
+            }
+
+            float impact = Impact(fallVelocity);
+
+            isMoving = false;
+            isFalling = false;
+            fallBelow = null;
+            moveRoutine = null;
+
+            landingRest = transform.localPosition;
+            landingRoutine = StartCoroutine(LandingCoroutine(impact));
+        }
+
+        private float Impact(float velocity) => Mathf.InverseLerp(fallSpeed, FullImpactSpeed, velocity);
+
+        // Alttaki taş hâlâ düşüyor ve arada bir hücreden az mı kaldı?
+        private bool IsFallingInto(Potion below, float y)
+        {
+            return below != null
+                && below.isFalling
+                && below.XIndex == XIndex
+                && below.YIndex < YIndex
+                && y < below.transform.localPosition.y + fallSpacing;
+        }
+
+        // Kısa bir basılma, ardından tek ve yumuşak bir kalkıp oturma. Zıplarken şekil
+        // değişmez: basılma ile uzama art arda gelirse taş titriyor gibi görünür.
+        private IEnumerator LandingCoroutine(float impact)
+        {
+            const float squashDuration = 0.034f;
+
+            // Taş merkezinden ölçeklenir; alt kenarın yerinde kalması için bu kadar iner.
+            const float halfHeight = 0.25f;
+
+            float squash = landingSquash * impact;
+            float bounce = landingBounce * impact;
+
+            for (float elapsed = 0f; elapsed < squashDuration + landingDuration; elapsed += Time.deltaTime)
+            {
+                float press = squash * Mathf.Clamp01(1f - elapsed / squashDuration);
+                float hop = Mathf.Clamp01((elapsed - squashDuration) / landingDuration);
+
+                transform.localPosition = landingRest + Vector3.up * (4f * hop * (1f - hop) * bounce - press * halfHeight);
+                SetShape(-press);
 
                 yield return null;
             }
 
-            transform.localScale = Vector3.zero;
+            transform.localPosition = landingRest;
+            SetShape(0f);
+            landingRoutine = null;
+            SettledAt = Time.time;
+        }
+
+        // Eşleşen taş şişmeden, çok kısa bir küçülmeyle kırılmaya hazırlanır.
+        // Havuza dönerken OnDisable ölçeği baseScale'e sıfırlar.
+        public IEnumerator ShrinkOut()
+        {
+            StopMove();
+            StopLanding();
+
+            for (float elapsed = 0f; elapsed < matchShrinkDuration;)
+            {
+                yield return null;
+                elapsed += Time.deltaTime;
+
+                transform.localScale = baseScale * Mathf.Lerp(1f, matchShrinkScale, elapsed / matchShrinkDuration);
+            }
         }
 
         // Duman taşın ÇOCUĞU olduğu için normalde ona yapışık gider. Gecikme
@@ -512,16 +559,5 @@ namespace Match3.Gameplay.Potions
             smoke.localScale = swapSmokeHomeScale;
         }
 
-    }
-
-    // PotionType enum
-    public enum PotionType
-    {
-        Red,
-        Blue,
-        Yellow,
-        Green,
-        Bomb,
-        Rocket
     }
 }

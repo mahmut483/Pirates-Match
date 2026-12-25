@@ -26,6 +26,16 @@ namespace Match3.Backend
         // Oyuncunun içinde olduğu clan — bir kez okunup burada tutulur.
         public static ClanData CurrentClan { get; private set; }
 
+        // Editörde Play kodu baştan yüklemeden açılıyor (Enter Play Mode Options); önceki
+        // oyundan kalan statik değerler bu yüzden elle sıfırlanır.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            ClanChanged = null;
+            CurrentClan = null;
+            isJoining = false;
+        }
+
         // Tek bir clanı id ile getirir.
         public static void LoadClan(string clanId, Action<ClanData> onDone)
         {
