@@ -3,6 +3,7 @@ using System.Collections;
 using UnityEngine;
 using Match3.Gameplay.Potions;
 using Match3.Gameplay.Session;
+using Match3.Shared;
 
 namespace Match3.Gameplay.Board
 {
@@ -32,6 +33,9 @@ namespace Match3.Gameplay.Board
         // bunun üstüne eklenir.
         [SerializeField, Min(0f)] private float rocketExitDuration = 0.3f;
 
+        [Tooltip("Hattaki son taş kırıldıktan sonra düşüş başlamadan önceki bekleme.")]
+        [SerializeField, Min(0f)] private float rocketSettleDelay = 0.13f;
+
         [Header("Pervane")]
         [Tooltip("Pervane havalanırken dört komşusuna bu kadar sonra çarpar.")]
         [SerializeField, Min(0f)] private float propellerHitDelay = 0.1f;
@@ -49,6 +53,7 @@ namespace Match3.Gameplay.Board
         private BoardGrid grid;
         private BoardGeometry geometry;
         private BoardEffects effects;
+        private BoardRefill refill;
         private PropellerSquad propellers;
         private LightBallStrike lightBall;
         private Action<Potion> releasePotion;
@@ -56,12 +61,13 @@ namespace Match3.Gameplay.Board
 
         // releasePotion: temizlenen taşı hedeflere sayıp havuza döndüren geri çağrı.
         public void Initialize(
-            BoardGrid grid, BoardGeometry geometry, BoardEffects effects,
+            BoardGrid grid, BoardGeometry geometry, BoardEffects effects, BoardRefill refill,
             PropellerSquad propellers, LightBallStrike lightBall, Action<Potion> releasePotion)
         {
             this.grid = grid;
             this.geometry = geometry;
             this.effects = effects;
+            this.refill = refill;
             this.propellers = propellers;
             this.lightBall = lightBall;
             this.releasePotion = releasePotion;
@@ -136,6 +142,7 @@ namespace Match3.Gameplay.Board
         // Özel taş görevini bir efekte devretti: hücresi boşalır, taş havuza döner.
         public void Consume(Potion special)
         {
+            refill.KeepOpen(special.XIndex);
             grid.Clear(special.Cell);
             releasePotion(special);
         }
@@ -146,7 +153,7 @@ namespace Match3.Gameplay.Board
         public void BlastAround(Vector2Int center, ChainContext chain)
         {
             effects.SpawnBoardVfx(effects.ExplodingParticles, geometry.CellToWorld(center), Quaternion.identity);
-            effects.PlayExplosion();
+            effects.PlayBomb();
             effects.Shake(1f);
             chain.lastBlastTime = Time.time;
             AddSpecialPoints();
@@ -161,24 +168,30 @@ namespace Match3.Gameplay.Board
         {
             yield return new WaitForSeconds(blastRingDelay);
 
-            for (int xIndex = center.x - 1; xIndex <= center.x + 1; xIndex++)
-            {
-                for (int yIndex = center.y - 1; yIndex <= center.y + 1; yIndex++)
-                {
-                    Vector2Int cell = new(xIndex, yIndex);
-
-                    // Merkeze bu arada başka taş inmiş olabilir; o patlamaya dahil değil.
-                    if (cell != center) ClearCell(cell, chain, geometry.CellToWorld(center));
-                }
-            }
+            // Merkeze bu arada başka taş inmiş olabilir; o patlamaya dahil değil.
+            ClearSquareRing(center, 1, chain, geometry.CellToWorld(center));
 
             chain.running--;
+        }
+
+        // Merkezden ring hücre uzaktaki kare çerçeve; içi temizlenmez.
+        public void ClearSquareRing(Vector2Int center, int ring, ChainContext chain, Vector2 blastCenter)
+        {
+            for (int x = -ring; x <= ring; x++)
+            {
+                for (int y = -ring; y <= ring; y++)
+                {
+                    if (Mathf.Max(Mathf.Abs(x), Mathf.Abs(y)) != ring) continue;
+
+                    ClearCell(center + new Vector2Int(x, y), chain, blastCenter);
+                }
+            }
         }
 
         // Tek roket: ateşleme efekti, sesi, puanı ve süpürmesi.
         public void FireRocket(Vector2Int origin, bool vertical, ChainContext chain)
         {
-            effects.PlayExplosion();
+            effects.PlayRocket();
             AddSpecialPoints();
             effects.SpawnBoardVfx(effects.RocketFireParticles, geometry.CellToFront(origin),
                 vertical ? Quaternion.Euler(0f, 0f, -90f) : Quaternion.identity);
@@ -223,6 +236,8 @@ namespace Match3.Gameplay.Board
                 }
             }
 
+            yield return new WaitForSeconds(rocketSettleDelay);
+
             chain.running--;
         }
 
@@ -242,6 +257,9 @@ namespace Match3.Gameplay.Board
 
         private IEnumerator ClearCross(Vector2Int origin, ChainContext chain)
         {
+            // Çarpana kadar üstteki taş pervanenin boşalttığı hücreye inmesin; inerse artı onu ıskalar.
+            refill.HoldColumns(origin.x, 1);
+
             yield return new WaitForSeconds(propellerHitDelay);
 
             Vector2 center = geometry.CellToWorld(origin);
@@ -252,6 +270,8 @@ namespace Match3.Gameplay.Board
             ClearCell(origin + Vector2Int.right, chain, center);
 
             yield return new WaitForSeconds(propellerSettleDelay);
+
+            refill.ReleaseColumns(origin.x, 1);
 
             chain.running--;
         }
@@ -273,6 +293,7 @@ namespace Match3.Gameplay.Board
                 return;
             }
 
+            refill.KeepOpen(cell.x);
             grid.Clear(cell);
 
             effects.SpawnDestroyParticle(potion);

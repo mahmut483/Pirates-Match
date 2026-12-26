@@ -4,16 +4,16 @@ Shader "Match3/SunGlow"
     Properties
     {
         [PerRendererData] _MainTex ("Doku", 2D) = "white" {}
-        _Color ("Renk", Color) = (1, 0.90, 0.70, 1)
-        _Disc ("Güneş diski", Range(0, 4)) = 2
-        _DiscSize ("Disk boyu", Range(0.005, 0.1)) = 0.026
-        _Halo ("Hale", Range(0, 2)) = 0.8
+        _Color ("Güneş rengi", Color) = (1, 0.89, 0.48, 1)
+        _HaloColor ("Hale rengi", Color) = (1, 0.58, 0.24, 1)
+        _DiscSize ("Disk boyu", Range(0.005, 0.1)) = 0.042
+        _Halo ("Hale", Range(0, 1)) = 0.8
         _Rays ("Işın", Range(0, 1)) = 0.12
     }
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" "Queue" = "Transparent" "RenderType" = "Transparent" }
-        Cull Off ZWrite Off Blend One One
+        Cull Off ZWrite Off Blend One OneMinusSrcAlpha
 
         Pass
         {
@@ -24,8 +24,8 @@ Shader "Match3/SunGlow"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
-            float4 _Color;
-            float _Disc, _DiscSize, _Halo, _Rays;
+            float4 _Color, _HaloColor;
+            float _DiscSize, _Halo, _Rays;
             CBUFFER_END
 
             struct Attributes { float3 position : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
@@ -48,10 +48,18 @@ Shader "Match3/SunGlow"
                 edge *= edge;
 
                 float beams = sin(angle * 7.0 + _Time.y * 0.13) * sin(angle * 11.0 - _Time.y * 0.09) * 0.5 + 0.5;
-                float light = _Disc * exp(-pow(radius / _DiscSize, 2.0));
-                light += _Halo * (0.9 * exp(-radius * 16.0) + 0.42 * exp(-radius * 4.2)) * (1.0 + _Rays * (beams - 0.5) * 2.0 * saturate(radius * 6.0));
+                float halo = _Halo * (0.75 * exp(-radius * 11.0) + 0.45 * exp(-radius * 3.4));
+                halo = saturate(halo * (1.0 + _Rays * (beams - 0.5) * 2.0 * saturate(radius * 6.0))) * edge;
 
-                return half4(_Color.rgb * light * edge * input.color.rgb * input.color.a, 0.0);
+                // Ufka yakın güneş: sınırı belli bir disk, çevresinde göğü ısıtan altın hale.
+                float disc = 1.0 - smoothstep(_DiscSize * 0.86, _DiscSize * 1.10, radius);
+                float alpha = saturate(max(halo, disc)) * input.color.a;
+                // Sabah güneşi: diskin altı ufkun turuncusuna döner, üstü altın kalır.
+                float height = saturate(input.uv.y / _DiscSize * 0.5 + 0.5);
+                float3 body = lerp(lerp(_HaloColor.rgb, _Color.rgb, 0.35), _Color.rgb, smoothstep(0.0, 0.8, height));
+                float3 color = lerp(_HaloColor.rgb, body, saturate(disc + 0.6 * exp(-radius / _DiscSize * 0.55)));
+
+                return half4(color * input.color.rgb * alpha, alpha);
             }
             ENDHLSL
         }

@@ -16,17 +16,22 @@ namespace Match3.Gameplay.Board
         [Tooltip("Bir sütundaki düşüş başlangıçlarının toplamda bekleyebileceği en uzun süre.")]
         [SerializeField, Min(0f)] private float maxDropStagger = 1f;
 
+        [Tooltip("Patlamayla boşalan hücre en az bu kadar boş kalır; o sırada başka bir eşleşme dolum başlatsa da.")]
+        [SerializeField, Min(0f)] private float minOpenDuration = 0.12f;
+
         [Tooltip("Başta havuza konan yedek taş, renk başına. Tek rengi silen bir patlamadan sonra diğer renkler buradan gelir.")]
         [SerializeField, Min(0)] private int sparesPerColor = 4;
 
         private readonly List<GameObject> deactivePotionPool = new();
         private BoardGrid grid;
         private BoardGeometry geometry;
+        private SpecialModelPool specialModels;
 
-        public void Initialize(BoardGrid grid, BoardGeometry geometry)
+        public void Initialize(BoardGrid grid, BoardGeometry geometry, SpecialModelPool specialModels)
         {
             this.grid = grid;
             this.geometry = geometry;
+            this.specialModels = specialModels;
         }
 
         // Her açık hücreye, o anda eşleşme oluşturmayacak rastgele bir renk koyar; havuza
@@ -43,8 +48,7 @@ namespace Match3.Gameplay.Board
 
                     int randomIndex = GetValidPotionPrefabIndex(x, y);
 
-                    GameObject potionObject = CreatePotion(potionPrefabs[randomIndex], geometry.CellToWorld(cell));
-                    grid.Place(potionObject.GetComponent<Potion>(), cell);
+                    grid.Place(CreatePotion(potionPrefabs[randomIndex], geometry.CellToWorld(cell)), cell);
                 }
             }
 
@@ -52,13 +56,18 @@ namespace Match3.Gameplay.Board
             {
                 for (int i = 0; i < sparesPerColor; i++)
                 {
-                    Release(CreatePotion(prefab, geometry.CellToWorld(Vector2Int.zero)).GetComponent<Potion>());
+                    Release(CreatePotion(prefab, geometry.CellToWorld(Vector2Int.zero)));
                 }
             }
         }
 
-        private GameObject CreatePotion(GameObject prefab, Vector3 position) =>
-            Instantiate(prefab, position, Quaternion.identity, potionParent.transform);
+        private Potion CreatePotion(GameObject prefab, Vector3 position)
+        {
+            Potion potion = Instantiate(prefab, position, Quaternion.identity, potionParent.transform).GetComponent<Potion>();
+            potion.UseModels(specialModels);
+
+            return potion;
+        }
 
         // Temizlenen taş: özel görselleri sıfırlanır, kapatılır, havuza girer.
         // Hedef kaydı çağıranın işidir (ClearSpecial tipi orijinaline döndürür).
@@ -81,14 +90,46 @@ namespace Match3.Gameplay.Board
         public void HoldColumn(int x) => columnHolds[x]++;
         public void ReleaseColumn(int x) => columnHolds[x]--;
 
+        // Merkezin iki yanında reach kadar sütun; tahta dışına taşan kısım atlanır.
+        public void HoldColumns(int center, int reach) => AddHolds(center, reach, 1);
+        public void ReleaseColumns(int center, int reach) => AddHolds(center, reach, -1);
+
+        private void AddHolds(int center, int reach, int amount)
+        {
+            int last = Mathf.Min(BoardDefinition.VisibleWidth - 1, center + reach);
+
+            for (int x = Mathf.Max(0, center - reach); x <= last; x++) columnHolds[x] += amount;
+        }
+
+        // Sütunda az önce bir taş patladı: boşluk görülmeden üstteki taşlar inmesin.
+        private readonly float[] openUntil = new float[BoardDefinition.VisibleWidth];
+
+        public void KeepOpen(int x) => openUntil[x] = Time.time + minOpenDuration;
+
+        // Boşluğu görülsün diye ertelenmiş bir dolum var; tahta henüz durulmuş sayılmaz.
+        public bool IsWaiting { get; private set; }
+
+        private void Update()
+        {
+            if (IsWaiting) StartRefill();
+        }
+
         // Her sütunda boş hücreleri alttan yukarı doldurur: önce üstteki taşlar iner,
         // inecek taş kalmayınca havuzdan yeni taş doğar. Aynı sütunun yeni taşları
         // birer hücre daha yukarıdan gelir ki uzun düşüşte üst üste binmesinler.
         public void StartRefill()
         {
+            IsWaiting = false;
+
             for (int x = 0; x < BoardDefinition.VisibleWidth; x++)
             {
                 if (columnHolds[x] > 0) continue;
+
+                if (Time.time < openUntil[x])
+                {
+                    IsWaiting = true;
+                    continue;
+                }
 
                 int dropOrder = 0;
                 int spawnOrder = 0;
@@ -179,7 +220,7 @@ namespace Match3.Gameplay.Board
             {
                 Potion potion = grid[x, y + yOffset].Potion;
 
-                potion.MoveToDown(DropTarget(x, y, potion.transform.position.z), startDelay, PotionBelow(x, y), geometry.CellSize);
+                potion.MoveToDown(DropTarget(x, y, potion.transform.position.z), startDelay, BoardDefinition.CellSize);
 
                 grid.Clear(new Vector2Int(x, y + yOffset));
                 grid.Place(potion, new Vector2Int(x, y));
@@ -218,23 +259,22 @@ namespace Match3.Gameplay.Board
             if (below != null) spawnPosition.y = Mathf.Max(spawnPosition.y, below.transform.position.y + geometry.CellSize);
 
             int pooledIndex = deactivePotionPool.FindIndex(pooled => pooled.GetComponent<Potion>().PotionType == wantedType);
-            GameObject newPotionObject;
+            Potion newPotion;
 
             if (pooledIndex >= 0)
             {
-                newPotionObject = deactivePotionPool[pooledIndex];
+                newPotion = deactivePotionPool[pooledIndex].GetComponent<Potion>();
                 deactivePotionPool.RemoveAt(pooledIndex);
-                newPotionObject.transform.position = spawnPosition;
-                newPotionObject.SetActive(true);
+                newPotion.transform.position = spawnPosition;
+                newPotion.gameObject.SetActive(true);
             }
             else
             {
-                newPotionObject = CreatePotion(prefab, spawnPosition);
+                newPotion = CreatePotion(prefab, spawnPosition);
             }
 
-            Potion newPotion = newPotionObject.GetComponent<Potion>();
             grid.Place(newPotion, new Vector2Int(x, y));
-            newPotion.MoveToDown(DropTarget(x, y, newPotionObject.transform.position.z), startDelay, below, geometry.CellSize);
+            newPotion.MoveToDown(DropTarget(x, y, newPotion.transform.position.z), startDelay, BoardDefinition.CellSize);
         }
 
         // Hedef CellToWorld'den gelir: Cannon board'u kaydırmışken de taş görsel

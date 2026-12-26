@@ -29,7 +29,6 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Cartoon: 0.9
     - _Choppy: 1
     - _EyeHeight: 5
     - _Foam: 1
@@ -39,16 +38,13 @@ Material:
     - _SunGlitter: 2.8
     - _WaveHeight: 1
     m_Colors:
-    - _Deep: {r: 0.02, g: 0.19999996, b: 0.35999998, a: 1}
-    - _HazeColor: {r: 0.78, g: 0.88, b: 0.94, a: 1}
-    - _Shallow: {r: 0.049999982, g: 0.54999995, b: 0.62, a: 1}
+    - _HazeColor: {r: 1, g: 0.76862746, b: 0.627451, a: 1}
     - _Size: {r: 7.6, g: 2.6, b: 0, a: 0}
-    - _SkyHigh: {r: 0.41999996, g: 0.68, b: 0.86, a: 1}
-    - _Sun: {r: 1.2, g: 0.42, b: 0, a: 0}
-    - _SunColor: {r: 1, g: 0.93, b: 0.78, a: 1}
-    - _ToonCrest: {r: 0.45999986, g: 0.86, b: 0.92, a: 1}
-    - _ToonDark: {r: 0.02, g: 0.34999993, b: 0.6, a: 1}
-    - _ToonLight: {r: 0.13999993, g: 0.71, b: 0.82, a: 1}
-    - _ToonMid: {r: 0.04, g: 0.52, b: 0.74, a: 1}
+    - _Sun: {r: 1.2, g: 0.27, b: 0, a: 0}
+    - _SunColor: {r: 1, g: 0.7, b: 0.34, a: 1}
+    - _ToonCrest: {r: 0.61960787, g: 0.85882354, b: 0.85882354, a: 1}
+    - _ToonDark: {r: 0.019607844, g: 0.34901962, b: 0.6, a: 1}
+    - _ToonLight: {r: 0.14117648, g: 0.70980394, b: 0.81960785, a: 1}
+    - _ToonMid: {r: 0.039215688, g: 0.52156866, b: 0.7411765, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

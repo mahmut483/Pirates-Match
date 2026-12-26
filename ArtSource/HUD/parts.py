@@ -1,5 +1,5 @@
 # Oyun ekrani HUD parcalari (Unity sprite'lari). blender -b -P parts.py -- <ornek> parca[:olcek] ...
-# Bicim ve malzemeler kit.py'de; burada parcalara ayirma, golge ve disa aktarma var. 1 birim = 100 px (1080 genislik).
+# Ust ve alt bant (yelken) sail.py'de. Bicim ve malzemeler kit.py'de; burada parcalara ayirma, golge ve disa aktarma var. 1 birim = 100 px (1080 genislik).
 import os, sys, numpy as np
 HERE=os.path.dirname(os.path.abspath(__file__)); src=open(os.path.join(HERE,'kit.py')).read(); exec(src[:src.index('import time\nfor a in A[1:]')])
 RAW,DST=os.path.join(HERE,'u/raw/'),os.path.join(HERE,'u/out/')
@@ -30,22 +30,6 @@ def sunrig():
     rig(0,0,1,1); [bpy.data.objects.remove(o) for o in list(S.objects) if o.type=='LIGHT']
     for rot,e,col in (((-52,-8,0),1.05,(1,.97,.92)),((0,0,0),.55,(1,1,1))):
         d=bpy.data.lights.new('s','SUN'); d.energy=e; d.angle=.5; d.color=col; o=bpy.data.objects.new('s',d); S.collection.objects.link(o); o.rotation_euler=[math.radians(q) for q in rot]
-def hull(joints):
-    gold=GOLD(); navy=mat('navy',*NAVY,rough=.6,spec=.12,hi=0x74B2FF,lo=0x0E2F68,y=(-5.1,-.2)); navyD=mat('navyD',0x12397A,rough=.8,spec=0); navyL=mat('navyL',0x5C9FF0,rough=.8,spec=0)
-    cy,R_,edge=-3.0,2.14,-4.5; dx=math.sqrt(R_*R_-(edge-cy)**2); a=math.degrees(math.atan2(edge-cy,dx)); ar=arc(0,cy,R_,180-a,360+a,60); L=(-dx,edge); k=.42
-    p0=Vector((-dx-k*1.25,edge)); p1=Vector((dx+k*1.25,edge)); j0=min(range(30),key=lambda i:abs((Vector(ar[i])-Vector(L)).length-k)); j1=len(ar)-1-j0
-    bz=lambda p,c,q:[tuple(p*(1-t)**2+Vector(c)*2*t*(1-t)+q*t*t) for t in [i/12 for i in range(13)]]
-    low=[(-9,edge)]+bz(p0,L,Vector(ar[j0]))+ar[j0+1:j1]+bz(Vector(ar[j1]),(dx,edge),p1)+[(9,edge)] if joints else [(-9,edge),(9,edge)]
-    plate('hull',[(-9,1.5)]+low+[(9,1.5)],navy,-.5,0,.05); [groove((-9,9),y,0,navyD,navyL) for y in (-.95,-3.95)]
-    for x,y0,y1 in ((-2.62,-.95,1.5),(3.05,-.95,1.5),(-1.98,-3.95,-.95),(1.98,-3.95,-.95)) if joints else ():
-        plate('j',rrect(x,(y0+y1)/2,.03,y1-y0-.03,.014,3),navyD,-.02,.004,.002)
-        if y1>0: [ball(x+d,q,0,.034,navyD,.6) for d in (-.14,.14) for q in (-.22,-.76)]
-    tube('rail',low,gold,.105,0,False)
-def HeaderHull(): hull(True); sunrig(); cam(0,-3,6.8,6.0)
-def HeaderSide(): hull(False); sunrig(); cam(4,-3,.24,6.0)
-def FooterHull():
-    gold=GOLD(); navy=mat('navy',*NAVY,rough=.6,spec=.12,hi=0x74B2FF,lo=0x0E2F68,y=(-3.4,-.2)); navyD=mat('navyD',0x12397A,rough=.8,spec=0); navyL=mat('navyL',0x5C9FF0,rough=.8,spec=0); e=-.45
-    plate('hull',[(-6,e),(6,e),(6,-5),(-6,-5)],navy,-.5,0,.05); tube('rail',[(-6,e),(6,e)],gold,.105,0,False); groove((-6,6),-2.72,0,navyD,navyL); sunrig(); cam(0,-1.55,.24,3.7)
 def Porthole():
     cy=0; navyD=mat('navyD',0x12397A,rough=.8,spec=0); ring=GOLD(); C=lambda r:arc(0,0,r,0,360,96)[:-1]
     plate('ringBack',C(1.93),navyD,-.1,.05,.03,[C(1.6)]); plate('ring',C(1.86),ring,0,.30,.14,[C(1.50)],8); plate('ringLine',C(1.56),LINE(0x0B3E66),-.1,.03,.005,[C(1.455)])
@@ -71,9 +55,7 @@ def Gear():
 SH=(0x05143C,.55)
 def post(n,s):
     a=load(RAW+n+'.png'); u=s*100/100
-    if n in ('HeaderHull','HeaderSide'): a=shadow(a,12*u,9*u,0x140802,.55,True)
-    elif n=='FooterHull': a=shadow(a,-8*u,8*u,0x140802,.45,True)
-    elif n in ('Porthole','Card'): a=shadow(a,5*u,7*u,*SH)
+    if n in ('Porthole','Card'): a=shadow(a,5*u,7*u,*SH)
     elif n in ('Tray','Gear'): a=shadow(a,3*u,4*u,0x05143C,.40)
     elif n in ('hammer','cannon','bomb'): q=s*1.27; a=shadow(outline(a,1.6*q,0x280E1E,.85),8*q,5*q,0x043250,.5)
     elif n=='badge': q=s*1.08; a=shadow(a,4*q,2*q,0x041E3C,.45)

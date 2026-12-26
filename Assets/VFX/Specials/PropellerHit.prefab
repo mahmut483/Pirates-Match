@@ -115,8 +115,8 @@ ParticleSystem:
     enabled: 1
     startLifetime:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 0.38
+      minMaxState: 0
+      scalar: 0.28
       minScalar: 0.38
       maxCurve:
         serializedVersion: 2
@@ -286,8 +286,8 @@ ParticleSystem:
         m_NumAlphaKeys: 2
     startSize:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 2.1
+      minMaxState: 0
+      scalar: 1.6
       minScalar: 2.1
       maxCurve:
         serializedVersion: 2
@@ -4870,7 +4870,7 @@ ParticleSystemRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 666422525
   m_SortingLayer: 5
-  m_SortingOrder: 6
+  m_SortingOrder: 0
   m_MaskInteraction: 2
   m_RenderMode: 0
   m_MeshDistribution: 0
@@ -5018,8 +5018,8 @@ ParticleSystem:
     enabled: 1
     startLifetime:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 0.18
+      minMaxState: 0
+      scalar: 0.13
       minScalar: 0.18
       maxCurve:
         serializedVersion: 2
@@ -5189,8 +5189,8 @@ ParticleSystem:
         m_NumAlphaKeys: 2
     startSize:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 1.2
+      minMaxState: 0
+      scalar: 0.75
       minScalar: 1.2
       maxCurve:
         serializedVersion: 2
@@ -9773,7 +9773,7 @@ ParticleSystemRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 666422525
   m_SortingLayer: 5
-  m_SortingOrder: 13
+  m_SortingOrder: 3
   m_MaskInteraction: 2
   m_RenderMode: 0
   m_MeshDistribution: 0
@@ -19508,7 +19508,7 @@ ParticleSystemRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 666422525
   m_SortingLayer: 5
-  m_SortingOrder: 2
+  m_SortingOrder: -1
   m_MaskInteraction: 2
   m_RenderMode: 0
   m_MeshDistribution: 0
@@ -24559,8 +24559,8 @@ ParticleSystem:
     enabled: 1
     startLifetime:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 0.24
+      minMaxState: 0
+      scalar: 0.17
       minScalar: 0.24
       maxCurve:
         serializedVersion: 2
@@ -24730,8 +24730,8 @@ ParticleSystem:
         m_NumAlphaKeys: 2
     startSize:
       serializedVersion: 2
-      minMaxState: 3
-      scalar: 1.75
+      minMaxState: 0
+      scalar: 1.35
       minScalar: 1.75
       maxCurve:
         serializedVersion: 2
@@ -29323,7 +29323,7 @@ ParticleSystemRenderer:
   m_GlobalIlluminationMeshLod: 0
   m_SortingLayerID: 666422525
   m_SortingLayer: 5
-  m_SortingOrder: 12
+  m_SortingOrder: 2
   m_MaskInteraction: 2
   m_RenderMode: 0
   m_MeshDistribution: 0

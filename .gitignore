@@ -118,3 +118,13 @@ Assets/Firebase/Plugins/x86_64.meta
 /Assets/Recordings/
 /Assets/Recordings.meta
 /Recordings/
+
+# Mixkit ham kayıtları: lisans kaynak dosya dağıtımına izin vermiyor (build.py yeniden indirir)
+/ArtSource/SFX/src/
+
+# Mixkit'ten üretilen sesler: repo herkese açıkken dağıtılamaz.
+# Projeyi Unity'de açmadan önce: python3 ArtSource/SFX/build.py
+/Assets/SFX/Game/*.wav
+
+# Python
+__pycache__/

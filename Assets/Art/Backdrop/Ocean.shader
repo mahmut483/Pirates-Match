@@ -15,17 +15,13 @@ Shader "Match3/Ocean"
         _Sailing ("Geminin ilerleyişi (m/sn)", Range(0, 6)) = 1.5
         _Foam ("Köpük", Range(0, 2)) = 1
 
-        [Header(Cizgi film)]
-        _Cartoon ("Çizgi film havası (0 = gerçekçi)", Range(0, 1)) = 0.9
+        [Header(Su)]
         _ToonDark ("Koyu ton", Color) = (0.02, 0.35, 0.60, 1)
         _ToonMid ("Ana ton", Color) = (0.04, 0.52, 0.74, 1)
         _ToonLight ("Açık ton", Color) = (0.14, 0.71, 0.82, 1)
         _ToonCrest ("Dalga sırtı", Color) = (0.46, 0.86, 0.92, 1)
 
-        [Header(Renk)]
-        _Deep ("Derin su", Color) = (0.02, 0.20, 0.36, 1)
-        _Shallow ("Işık geçen su", Color) = (0.05, 0.55, 0.62, 1)
-        _SkyHigh ("Yansıyan gök", Color) = (0.42, 0.68, 0.86, 1)
+        [Header(Ufuk)]
         _HazeColor ("Ufuk pusu", Color) = (0.78, 0.88, 0.94, 1)
         _HazeDistance ("Pusun başladığı uzaklık (m)", Range(50, 2000)) = 520
 
@@ -51,16 +47,16 @@ Shader "Match3/Ocean"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             CBUFFER_START(UnityPerMaterial)
             float4 _Size, _Sun;
-            float4 _Deep, _Shallow, _SkyHigh, _HazeColor, _SunColor;
+            float4 _HazeColor, _SunColor;
             float4 _ToonDark, _ToonMid, _ToonLight, _ToonCrest;
-            float _Cartoon, _EyeHeight, _WaveHeight, _Choppy, _Speed, _Sailing, _Foam, _HazeDistance, _SunGlitter;
+            float _EyeHeight, _WaveHeight, _Choppy, _Speed, _Sailing, _Foam, _HazeDistance, _SunGlitter;
             CBUFFER_END
 
             #define FOCAL 3.9
             #define TILE_BIG 64.0
             #define TILE_MID 23.0
             #define TILE_SMALL 7.3
-            #define STEPS 7
+            #define STEPS 5
 
             struct Attributes { float3 position : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
             struct Varyings { float4 position : SV_POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; };
@@ -103,7 +99,7 @@ Shader "Match3/Ocean"
                 float lod = clamp(log2(distance * 0.035), 0.0, 6.0);
                 float entry = (_EyeHeight - crest) / below;
                 float stride = 2.0 * crest / below / STEPS;
-                float reach = entry, height = 0, gapBefore = crest;
+                float reach = entry, gapBefore = crest;
                 float hit = 0, found = 0;
                 for (int i = 0; i <= STEPS; i++)
                 {
@@ -114,7 +110,6 @@ Shader "Match3/Ocean"
                     float now = step(gap, 0.0) * (1.0 - found);
                     float back = gap / min(gap - gapBefore, -1e-4);
                     hit += now * (at - stride * saturate(back));
-                    height += now * surface;
                     found += now;
                     gapBefore = lerp(gap, gapBefore, found);
                     reach = at;
@@ -122,64 +117,40 @@ Shader "Match3/Ocean"
                 hit = lerp(reach, hit, found);
                 float2 ground = ray * lerp(hit, _EyeHeight / below, saturate(distance / 700.0));
 
-                // Çizgi filmde ince kırışık yoktur: doku bulanık okunur, iri şekiller kalır.
-                float blur = lerp(1.0, 3.5, _Cartoon);
-                gradX *= blur;
-                gradY *= blur;
+                // İnce kırışık istenmez: doku bulanık okunur, iri şekiller kalır.
+                gradX *= 3.25;
+                gradY *= 3.25;
 
                 half4 big = SAMPLE_TEXTURE2D_GRAD(_MainTex, sampler_MainTex, ToTile(ground, TILE_BIG, driftBig), gradX * float2(1, -1) / TILE_BIG, gradY * float2(1, -1) / TILE_BIG);
                 half4 mid = SAMPLE_TEXTURE2D_GRAD(_MainTex, sampler_MainTex, ToTile(ground, TILE_MID, driftMid), gradX * float2(1, -1) / TILE_MID, gradY * float2(1, -1) / TILE_MID);
                 half4 fine = SAMPLE_TEXTURE2D_GRAD(_MainTex, sampler_MainTex, ToTile(ground, TILE_SMALL, driftSmall), gradX * float2(1, -1) / TILE_SMALL, gradY * float2(1, -1) / TILE_SMALL);
 
-                float2 slope = (big.rg - 0.5) * 3.2 * _WaveHeight
-                             + ((mid.rg - 0.5) * 1.5 + (fine.rg - 0.5) * 1.1 * (1.0 - _Cartoon)) * _Choppy;
-                float3 normal = normalize(float3(-slope.x, 1.0, -slope.y));
-                float3 look = normalize(float3(x, -depth, FOCAL));
-
-                // Yansıma: su yatık bakışta göğü, dik bakışta kendi rengini gösterir.
-                float facing = saturate(dot(normal, -look));
-                float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-                float3 mirrored = reflect(look, normal);
-                float climb = saturate(abs(mirrored.y) * 1.7);
-                float3 sky = lerp(_HazeColor.rgb, _SkyHigh.rgb, sqrt(climb));
-
-                float3 sun = normalize(float3(_Sun.x, _Sun.y, FOCAL));
-                float lift = saturate(big.b * 1.5 - 0.42);
-                float through = pow(saturate(dot(look, sun)), 6.0) * 0.6 + 0.4;
-                float nearness = saturate(depth * 0.85);
-                float3 water = lerp(_Deep.rgb, _Shallow.rgb, saturate(lift * through * 1.1 + nearness * 0.35 + slope.y * 0.35));
-                float3 color = lerp(water, sky, saturate(fresnel * 0.9));
-
-                // Güneşin sudaki yolu: uzakta pürüz dokuda kaybolur, yerine parlama yayılır.
-                float3 halfway = normalize(sun - look);
-                float aligned = saturate(dot(normal, halfway));
+                float2 slope = (big.rg - 0.5) * 3.2 * _WaveHeight + (mid.rg - 0.5) * 1.5 * _Choppy;
                 float far = saturate(distance / 350.0);
-                float glint = pow(aligned, lerp(420.0, 90.0, far)) * lerp(3.2, 1.1, far);
-                float column = exp(-pow((x - _Sun.x) / (0.22 + depth * 0.9), 2.0));
-                float sparkle = smoothstep(0.55, 0.78, fine.b * 0.55 + mid.b * 0.5) * column * (1.0 - far * 0.4);
-                color += _SunColor.rgb * _SunGlitter * (glint * (0.25 + column) + sparkle * 0.55 * saturate(depth * 14.0));
 
-                float foam = smoothstep(0.18, 0.75, big.a * (0.55 + fine.b)) + 0.5 * smoothstep(0.35, 0.95, mid.a * (0.4 + fine.b));
-                foam = saturate(foam * _Foam) * saturate(1.0 - distance / 420.0);
-                color = lerp(color, float3(0.90, 0.95, 0.97), foam * 0.85);
-
-                // Çizgi film: su dört düz tona ayrılır, köpük ve ışıltı net kenarlı lekeler olur.
+                // Su dört düz tona ayrılır, köpük ve ışıltı net kenarlı lekeler olur.
                 float tone = 0.40 + slope.y * 0.42 + (big.b - 0.5) * 0.9 + (mid.b - 0.5) * 0.7 + far * 0.12;
                 float soft = clamp(fwidth(tone), 0.012, 0.12);
-                float3 toon = lerp(_ToonDark.rgb, _ToonMid.rgb, Edge(0.27, tone, soft));
-                toon = lerp(toon, _ToonLight.rgb, Edge(0.50, tone, soft));
-                toon = lerp(toon, _ToonCrest.rgb, Edge(0.76, tone, soft));
+                float3 color = lerp(_ToonDark.rgb, _ToonMid.rgb, Edge(0.27, tone, soft));
+                color = lerp(color, _ToonLight.rgb, Edge(0.50, tone, soft));
+                color = lerp(color, _ToonCrest.rgb, Edge(0.76, tone, soft));
 
                 float ripple = mid.b * 0.6 + fine.b * 0.4;
                 float curl = (1.0 - Edge(0.022, abs(ripple - 0.56), 0.008)) * Edge(0.54, big.b, 0.05);
                 float cap = Edge(0.90, tone + (fine.b - 0.5) * 0.35, soft);
                 float close = saturate(1.0 - distance / 260.0);
-                toon = lerp(toon, float3(0.95, 0.99, 1.0), saturate(max(curl * 0.85, cap) * _Foam) * close);
+                color = lerp(color, float3(0.95, 0.99, 1.0), saturate(max(curl * 0.85, cap) * _Foam) * close);
 
                 float lane = exp(-pow((x - _Sun.x) / (0.18 + depth * 0.5), 2.0));
                 float path = Edge(0.58 + saturate(depth) * 0.10, mid.b * 0.45 + fine.b * 0.55 + lane * 0.08, 0.015) * Edge(0.35, lane, 0.25);
-                toon = lerp(toon, lerp(_SunColor.rgb, 1.0, 0.45), saturate(path * _SunGlitter * 0.36) * saturate(depth * 14.0));
-                color = lerp(color, toon, _Cartoon);
+                color = lerp(color, lerp(_SunColor.rgb, 1.0, 0.45), saturate(path * _SunGlitter * 0.36) * saturate(depth * 14.0));
+
+                // Güneşe bakan dalga yüzleri parlar; uzakta parlama yayılıp güneşin altında yol olur.
+                float3 look = normalize(float3(x, -depth, FOCAL));
+                float3 halfway = normalize(normalize(float3(_Sun.xy, FOCAL)) - look);
+                float aligned = saturate(dot(normalize(float3(-slope.x, 1.0, -slope.y)), halfway));
+                float glint = pow(aligned, lerp(420.0, 90.0, far)) * lerp(0.32, 0.11, far);
+                color += _SunColor.rgb * _SunGlitter * glint * (0.25 + exp(-pow((x - _Sun.x) / (0.22 + depth * 0.9), 2.0)));
 
                 // Uzaklar pusa karışır, güneşin altında pus ısınır.
                 float haze = 1.0 - exp(-distance / _HazeDistance);

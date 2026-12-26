@@ -40,8 +40,12 @@ namespace Match3.Gameplay.Strikes
         [Header("Board slide")]
         [SerializeField, Min(0f)] private float boardSlideDuration = 0.22f;
         [SerializeField, Min(0f)] private float boardReturnDuration = 0.18f;
-        [Tooltip("Cannon için board'un sağa kayacağı tile sayısı. 1 = tam bir hücre genişliği.")]
-        [SerializeField, Min(0f)] private float cannonBoardSlideCells = 1f;
+        [Tooltip("Topa ayrılan yer: giriş noktasından tahtanın sol kenarına (birim). Tahta kalan genişliğe sığacak kadar küçülür.")]
+        [SerializeField, Min(0f)] private float cannonReach = 1f;
+        [Tooltip("Tahtanın sağ kenarı ile ekran kenarı arasındaki boşluk (birim).")]
+        [SerializeField, Min(0f)] private float screenMargin = 0.06f;
+        [Tooltip("Altın çerçevenin hücrelerden dışarı taşan kalınlığı (birim).")]
+        [SerializeField, Min(0f)] private float frameThickness = 0.07f;
         [SerializeField, Min(0f)] private float cannonFireDelay = 0.45f;
         [SerializeField, Min(0.1f)] private float cannonballSpeed = 12f;
         [SerializeField, Min(0f)] private float cannonballExitPadding = 0.75f;
@@ -113,7 +117,7 @@ namespace Match3.Gameplay.Strikes
         {
             // Başlangıç konumu negatif olsa dahi transform'u tek karede atamak
             // yerine, Cannon seçilirken kullanılan geçişin tersiyle geri dön.
-            yield return MovePresentationTo(geometry.PresentationHome, boardSlideDuration);
+            yield return MovePresentationTo(geometry.PresentationHome, 1f, boardSlideDuration);
 
             isCannonCinematic = false;
         }
@@ -122,12 +126,27 @@ namespace Match3.Gameplay.Strikes
         {
             yield return new WaitUntil(() => !grid.AnyPotionMoving());
 
-            Vector3 slideTarget = geometry.PresentationHome;
-            slideTarget.x += geometry.CellSize * cannonBoardSlideCells;
-            yield return MovePresentationTo(slideTarget, boardSlideDuration);
+            Vector3 target = CannonPose(out float scale);
+            yield return MovePresentationTo(target, scale, boardSlideDuration);
 
             isCannonAwaitingTarget = true;
             cannonAimRoutine = null;
+        }
+
+        // Tahta topun sağında kalan yere sığar: sağa kayar, dar ekranda küçülür.
+        private Vector3 CannonPose(out float scale)
+        {
+            Camera view = Camera.main;
+            Vector3 pose = geometry.PresentationHome;
+
+            float width = BoardDefinition.VisibleWidth * BoardDefinition.CellSize + frameThickness * 2f;
+            float left = cannonLeftAnchor.position.x + cannonReach;
+            float right = view.orthographicSize * view.aspect - screenMargin;
+
+            scale = Mathf.Min(1f, (right - left) / width);
+            pose.x = Mathf.Max(pose.x, left + width * scale * 0.5f);
+
+            return pose;
         }
 
         // Tokmak butondan hedefe uçar, vurur, döner; darbe anında hücreler temizlenir.
@@ -297,6 +316,10 @@ namespace Match3.Gameplay.Strikes
                 CannonEntryView cannonView = Instantiate(cannonEntryPrefab, cannonPosition, Quaternion.identity);
                 cannonInstance = cannonView.gameObject;
 
+                // Top ve gülle, küçülen satırla aynı oranda.
+                float boardScale = boardPresentation.localScale.x;
+                cannonInstance.transform.localScale *= boardScale;
+
                 yield return new WaitForSeconds(cannonFireDelay);
 
                 Transform muzzle = cannonView != null ? cannonView.Muzzle : null;
@@ -309,15 +332,16 @@ namespace Match3.Gameplay.Strikes
                 SpecialChain.ChainContext chain = new();
 
                 // Top namludan çıkarken patlama sesi bir kez çalar.
-                effects.PlayExplosion();
+                effects.PlayCannon();
 
                 cannonballInstance = Instantiate(cannonballProjectilePrefab, muzzle.position, Quaternion.identity);
+                cannonballInstance.transform.localScale *= boardScale;
                 yield return CannonballSweep(origin.y, cannonballInstance.transform, chain);
 
                 // Mermi geçtiyse zincirlenmiş bomba/roketlerin de bitmesini bekleriz.
                 yield return new WaitUntil(() => chain.running == 0);
 
-                yield return MovePresentationTo(homePosition, boardReturnDuration);
+                yield return MovePresentationTo(homePosition, 1f, boardReturnDuration);
 
                 // Panel sadece top, zincir ve board dönüşünü kapsar. Refill/cascade
                 // normal board akışı olarak arka planda sürer; Cannon kilidi ise
@@ -344,7 +368,7 @@ namespace Match3.Gameplay.Strikes
 
                 if (boardPresentation != null)
                 {
-                    boardPresentation.position = homePosition;
+                    SetPresentation(homePosition, 1f);
                 }
 
                 if (!presentationFinished)
@@ -407,27 +431,29 @@ namespace Match3.Gameplay.Strikes
             return true;
         }
 
-        private IEnumerator MovePresentationTo(Vector3 target, float duration)
+        private IEnumerator MovePresentationTo(Vector3 target, float scale, float duration)
         {
             if (boardPresentation == null) yield break;
 
             Vector3 start = boardPresentation.position;
-
-            if (duration <= 0f)
-            {
-                boardPresentation.position = target;
-                yield break;
-            }
-
+            float startScale = boardPresentation.localScale.x;
             float elapsed = 0f;
+
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
-                boardPresentation.position = Vector3.Lerp(start, target, Mathf.Clamp01(elapsed / duration));
+                float t = Mathf.Clamp01(elapsed / duration);
+                SetPresentation(Vector3.Lerp(start, target, t), Mathf.Lerp(startScale, scale, t));
                 yield return null;
             }
 
-            boardPresentation.position = target;
+            SetPresentation(target, scale);
+        }
+
+        private void SetPresentation(Vector3 position, float scale)
+        {
+            boardPresentation.position = position;
+            boardPresentation.localScale = new Vector3(scale, scale, 1f);
         }
     }
 }

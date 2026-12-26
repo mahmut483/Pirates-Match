@@ -11,20 +11,17 @@ namespace Match3.Gameplay.Board
 
         // Tahtanın dışını örten çerçeve kalınlığı (hücre cinsinden). Ekranın tamamını
         // kapatacak kadar geniş olmalı.
-        private const int OutsidePadding = 24;
+        private const int OutsidePadding = 10;
 
         // Yuvarlak köşelerin çözünürlüğü; kenarı süzme yumuşatır.
         private const int TexelsPerCell = 16;
 
         private Sprite generatedSprite;
 
-        // PotionBoard tahtayı kurarken çağırır. cornerRadius: çerçevenin köşe yuvarlaklığı
-        // (hücre); gölgeler köşede çerçevenin üstüne taşmasın diye maske de aynı kıvrılır.
-        public void Build(ArrayLayout layout, BoardGeometry geometry, Transform boardPresentation, float cornerRadius)
+        // PotionBoard tahtayı kurarken çağırır.
+        public void Build(BoardOutline outline, BoardGeometry geometry, Transform boardPresentation)
         {
-            if (layout == null || geometry == null) return;
-
-            ReplaceSprite(CreateShapeSprite(layout, geometry.CellSize, cornerRadius));
+            ReplaceSprite(CreateShapeSprite(outline, geometry.CellSize));
             PlaceMasks(geometry, boardPresentation);
         }
 
@@ -36,7 +33,7 @@ namespace Match3.Gameplay.Board
 
         // Kapalı hücre opak, açık hücre şeffaf.
         // Görünür alanın çevresine opak bir halka eklenir; tahtanın dışını o örter.
-        private static Sprite CreateShapeSprite(ArrayLayout layout, float cellSize, float cornerRadius)
+        private static Sprite CreateShapeSprite(BoardOutline outline, float cellSize)
         {
             int width = (BoardDefinition.VisibleWidth + OutsidePadding * 2) * TexelsPerCell;
             int height = (BoardDefinition.VisibleHeight + OutsidePadding * 2) * TexelsPerCell;
@@ -52,7 +49,8 @@ namespace Match3.Gameplay.Board
                 for (int x = -TexelsPerCell; x < (BoardDefinition.VisibleWidth + 1) * TexelsPerCell; x++)
                 {
                     Vector2 point = new((x + 0.5f) / TexelsPerCell, (y + 0.5f) / TexelsPerCell);
-                    alpha[row + x] = (byte)(Coverage(point, layout, cornerRadius) * byte.MaxValue);
+                    float coverage = Mathf.Clamp01(outline.SignedDistance(point) * TexelsPerCell + 0.5f);
+                    alpha[row + x] = (byte)(coverage * byte.MaxValue);
                 }
             }
 
@@ -73,37 +71,6 @@ namespace Match3.Gameplay.Board
                 0,
                 SpriteMeshType.FullRect);
         }
-
-        // Noktanın ne kadarı örtülü: tahtanın içinde 0, dışında 1.
-        private static float Coverage(Vector2 point, ArrayLayout layout, float cornerRadius)
-        {
-            int x = Mathf.FloorToInt(point.x);
-            int y = Mathf.FloorToInt(point.y);
-            bool isOpen = IsOpen(layout, x, y);
-
-            // Noktanın en yakın olduğu hücre köşesi ve o yöndeki komşular
-            Vector2 local = new(point.x - x - 0.5f, point.y - y - 0.5f);
-            int sideX = local.x < 0f ? -1 : 1;
-            int sideY = local.y < 0f ? -1 : 1;
-
-            // İki yan komşusu da hücrenin tersiyse köşe yuvarlanır. Kapalı hücrede çapraz
-            // komşu da açık olmalı; değilse orada iki ayrı dış köşe vardır.
-            bool isRounded = IsOpen(layout, x + sideX, y) != isOpen &&
-                             IsOpen(layout, x, y + sideY) != isOpen &&
-                             (isOpen || IsOpen(layout, x + sideX, y + sideY));
-
-            float inset = 0.5f - cornerRadius;
-            Vector2 offset = new(Mathf.Abs(local.x) - inset, Mathf.Abs(local.y) - inset);
-
-            if (!isRounded || offset.x <= 0f || offset.y <= 0f) return isOpen ? 0f : 1f;
-
-            float beyondArc = Mathf.Clamp01((offset.magnitude - cornerRadius) * TexelsPerCell + 0.5f);
-            return isOpen ? beyondArc : 1f - beyondArc;
-        }
-
-        // layout'ta true = kapalı hücre
-        private static bool IsOpen(ArrayLayout layout, int x, int y) =>
-            BoardDefinition.IsPlayable(new Vector2Int(x, y)) && !layout.rows[y].row[x];
 
         private void ReplaceSprite(Sprite sprite)
         {
@@ -130,11 +97,7 @@ namespace Match3.Gameplay.Board
         // (Cannon sinematiği boardPresentation'ı kaydırıyor).
         private void PlaceMasks(BoardGeometry geometry, Transform boardPresentation)
         {
-            Vector2 bottomLeft = geometry.CellToWorld(Vector2Int.zero);
-            Vector2 topRight = geometry.CellToWorld(
-                new Vector2Int(BoardDefinition.VisibleWidth - 1, BoardDefinition.VisibleHeight - 1));
-
-            Vector2 center = (bottomLeft + topRight) * 0.5f;
+            Vector2 center = geometry.Center;
 
             foreach (SpriteMask mask in shapeMasks)
             {

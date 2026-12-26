@@ -29,11 +29,11 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _Disc: 2
-    - _DiscSize: 0.026
-    - _Halo: 0.8
+    - _DiscSize: 0.042
+    - _Halo: 0.95
     - _Rays: 0.12
     m_Colors:
-    - _Color: {r: 1, g: 0.9, b: 0.7, a: 1}
+    - _Color: {r: 1, g: 0.89, b: 0.48, a: 1}
+    - _HaloColor: {r: 1, g: 0.58, b: 0.24, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

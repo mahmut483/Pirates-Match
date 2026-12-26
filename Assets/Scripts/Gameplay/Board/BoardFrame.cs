@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace Match3.Gameplay.Board
@@ -29,30 +28,15 @@ namespace Match3.Gameplay.Board
         private Texture2D distanceTexture;
         private Mesh mesh;
 
-        // Düz kenar (a-b) ya da köşe yayı: merkezi Center, vertex'e bakan çeyrek Facing.
-        private readonly struct Corner
-        {
-            public readonly Vector2 Center;
-            public readonly Vector2 Facing;
-            public readonly bool IsConvex;
-
-            public Corner(Vector2 center, Vector2 facing, bool isConvex)
-            {
-                Center = center;
-                Facing = facing;
-                IsConvex = isConvex;
-            }
-        }
-
         // PotionBoard tahtayı kurarken çağırır.
-        public void Build(ArrayLayout layout, BoardGeometry geometry, Transform boardPresentation)
+        public void Build(BoardOutline outline, BoardGeometry geometry, Transform boardPresentation)
         {
             Release();
 
             int columns = BoardDefinition.VisibleWidth + Margin * 2;
             int rows = BoardDefinition.VisibleHeight + Margin * 2;
 
-            distanceTexture = CreateDistanceTexture(layout, columns, rows);
+            distanceTexture = CreateDistanceTexture(outline, columns, rows);
             mesh = CreateQuad(columns * geometry.CellSize, rows * geometry.CellSize);
 
             GetComponent<MeshFilter>().sharedMesh = mesh;
@@ -69,11 +53,7 @@ namespace Match3.Gameplay.Board
             // Cannon tahtayı kaydırırken çerçeve de onunla gider.
             if (boardPresentation != null) transform.SetParent(boardPresentation, worldPositionStays: true);
 
-            Vector2 bottomLeft = geometry.CellToWorld(Vector2Int.zero);
-            Vector2 topRight = geometry.CellToWorld(
-                new Vector2Int(BoardDefinition.VisibleWidth - 1, BoardDefinition.VisibleHeight - 1));
-            Vector2 center = (bottomLeft + topRight) * 0.5f;
-
+            Vector2 center = geometry.Center;
             transform.position = new Vector3(center.x, center.y, transform.position.z);
         }
 
@@ -100,7 +80,7 @@ namespace Match3.Gameplay.Board
             if (Application.isPlaying || !gameObject.scene.IsValid()) return;
 
             Transform presentation = transform.parent;
-            Build(new ArrayLayout(), new BoardGeometry(BoardDefinition.CellSize, presentation), presentation);
+            Build(new BoardOutline(new ArrayLayout(), cornerRadius), new BoardGeometry(BoardDefinition.CellSize, presentation), presentation);
 
             // Üretilen mesh ve doku sahne dosyasına yazılmasın.
             mesh.hideFlags = HideFlags.DontSave;
@@ -114,13 +94,8 @@ namespace Match3.Gameplay.Board
 #endif
 
         // Her texel: tahta kenarına uzaklık (hücre cinsinden); içeride negatif.
-        private Texture2D CreateDistanceTexture(ArrayLayout layout, int columns, int rows)
+        private static Texture2D CreateDistanceTexture(BoardOutline outline, int columns, int rows)
         {
-            List<Vector4> edges = new();
-            List<Corner> corners = new();
-
-            CollectOutline(layout, edges, corners);
-
             int width = columns * TexelsPerCell;
             int height = rows * TexelsPerCell;
             ushort[] distances = new ushort[width * height];
@@ -133,7 +108,7 @@ namespace Match3.Gameplay.Board
                         (x + 0.5f) / TexelsPerCell - Margin,
                         (y + 0.5f) / TexelsPerCell - Margin);
 
-                    distances[y * width + x] = Mathf.FloatToHalf(SignedDistance(point, layout, edges, corners));
+                    distances[y * width + x] = Mathf.FloatToHalf(outline.SignedDistance(point));
                 }
             }
 
@@ -147,101 +122,6 @@ namespace Match3.Gameplay.Board
             texture.Apply(updateMipmaps: false, makeNoLongerReadable: true);
 
             return texture;
-        }
-
-        private static bool IsOpen(ArrayLayout layout, int x, int y)
-        {
-            return BoardDefinition.IsPlayable(new Vector2Int(x, y)) && !layout.rows[y].row[x];
-        }
-
-        // Hücre köşelerini gezer: tek açık komşu dış köşe, tek kapalı komşu iç köşedir.
-        // Çapraz iki açık hücre iki ayrı dış köşe verir.
-        private void CollectOutline(ArrayLayout layout, List<Vector4> edges, List<Corner> corners)
-        {
-            const int width = BoardDefinition.VisibleWidth;
-            const int height = BoardDefinition.VisibleHeight;
-
-            bool[,] isCorner = new bool[width + 1, height + 1];
-
-            for (int y = 0; y <= height; y++)
-            {
-                for (int x = 0; x <= width; x++)
-                {
-                    int openCount = 0;
-
-                    for (int i = 0; i < 4; i++) if (IsOpen(layout, x - 1 + i % 2, y - 1 + i / 2)) openCount++;
-
-                    bool isDiagonal = openCount == 2 &&
-                        IsOpen(layout, x - 1, y - 1) == IsOpen(layout, x, y);
-
-                    if (openCount != 1 && openCount != 3 && !isDiagonal) continue;
-
-                    isCorner[x, y] = true;
-
-                    for (int i = 0; i < 4; i++)
-                    {
-                        bool open = IsOpen(layout, x - 1 + i % 2, y - 1 + i / 2);
-
-                        if (open == (openCount == 3)) continue;
-
-                        Vector2 towardCell = new(i % 2 == 0 ? -1f : 1f, i / 2 == 0 ? -1f : 1f);
-                        corners.Add(new Corner(new Vector2(x, y) + towardCell * cornerRadius, -towardCell, open));
-                    }
-                }
-            }
-
-            for (int y = 0; y <= height; y++)
-            {
-                for (int x = 0; x <= width; x++)
-                {
-                    if (x < width && IsOpen(layout, x, y) != IsOpen(layout, x, y - 1))
-                    {
-                        edges.Add(new Vector4(
-                            x + (isCorner[x, y] ? cornerRadius : 0f), y,
-                            x + 1 - (isCorner[x + 1, y] ? cornerRadius : 0f), y));
-                    }
-
-                    if (y < height && IsOpen(layout, x, y) != IsOpen(layout, x - 1, y))
-                    {
-                        edges.Add(new Vector4(
-                            x, y + (isCorner[x, y] ? cornerRadius : 0f),
-                            x, y + 1 - (isCorner[x, y + 1] ? cornerRadius : 0f)));
-                    }
-                }
-            }
-        }
-
-        private float SignedDistance(Vector2 point, ArrayLayout layout, List<Vector4> edges, List<Corner> corners)
-        {
-            bool isInside = IsOpen(layout, Mathf.FloorToInt(point.x), Mathf.FloorToInt(point.y));
-            float distance = float.MaxValue;
-
-            foreach (Vector4 edge in edges)
-            {
-                // Kenarlar eksene paralel: en yakın nokta doğrudan sınırlanır.
-                float dx = point.x - Mathf.Clamp(point.x, edge.x, edge.z);
-                float dy = point.y - Mathf.Clamp(point.y, edge.y, edge.w);
-
-                distance = Mathf.Min(distance, Mathf.Sqrt(dx * dx + dy * dy));
-            }
-
-            foreach (Corner corner in corners)
-            {
-                Vector2 offset = point - corner.Center;
-
-                if (offset.x * corner.Facing.x < 0f || offset.y * corner.Facing.y < 0f) continue;
-
-                float fromArc = offset.magnitude - cornerRadius;
-                distance = Mathf.Min(distance, Mathf.Abs(fromArc));
-
-                // Köşe karesinin yayın dışında kalan parçası: dış köşede tahta değildir,
-                // iç köşede tahtaya katılır.
-                bool isInCornerSquare = Mathf.Abs(offset.x) <= cornerRadius && Mathf.Abs(offset.y) <= cornerRadius;
-
-                if (isInCornerSquare && fromArc > 0f) isInside = !corner.IsConvex;
-            }
-
-            return isInside ? -distance : distance;
         }
 
         private static Mesh CreateQuad(float width, float height)

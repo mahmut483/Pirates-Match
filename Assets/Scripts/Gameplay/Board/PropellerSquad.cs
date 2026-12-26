@@ -1,10 +1,9 @@
-using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Match3.Gameplay.Potions;
 using Match3.Gameplay.Session;
-using Random = UnityEngine.Random;
+using Match3.Shared;
 
 namespace Match3.Gameplay.Board
 {
@@ -33,7 +32,7 @@ namespace Match3.Gameplay.Board
         [SerializeField] private AnimationCurve flightProgress = new(new Keyframe(0f, 0f, 0f, 0f), new Keyframe(1f, 1f, 2.2f, 2.2f));
 
         [Tooltip("Hedef kırıldıktan sonra düşüş başlamadan önceki bekleme.")]
-        [SerializeField, Min(0f)] private float hitSettleDelay = 0.12f;
+        [SerializeField, Min(0f)] private float hitSettleDelay = 0.24f;
 
         // Hedef puanı: toplanması gereken taş diğerlerinden bu kadar değerlidir.
         private const int WantedScore = 4;
@@ -42,7 +41,7 @@ namespace Match3.Gameplay.Board
         private BoardGeometry geometry;
         private BoardEffects effects;
         private SpecialChain chains;
-        private Action landed;
+        private BoardRefill refill;
         private ComponentPool<PropellerFlyer> flyers;
 
         // İki pervane aynı taşa uçmasın.
@@ -52,14 +51,13 @@ namespace Match3.Gameplay.Board
 
         public bool IsFlying => inFlight > 0;
 
-        // landed: pervane hedefini kırdı, boşalan hücreler doldurulabilir.
-        public void Initialize(BoardGrid grid, BoardGeometry geometry, BoardEffects effects, SpecialChain chains, Action landed)
+        public void Initialize(BoardGrid grid, BoardGeometry geometry, BoardEffects effects, BoardRefill refill, SpecialChain chains)
         {
             this.grid = grid;
             this.geometry = geometry;
             this.effects = effects;
             this.chains = chains;
-            this.landed = landed;
+            this.refill = refill;
 
             // İki pervane birleşince üçü aynı karede havalanır.
             flyers = new ComponentPool<PropellerFlyer>(flyerPrefab, effects.BoardRoot, 3,
@@ -109,7 +107,7 @@ namespace Match3.Gameplay.Board
 
                 if (target == null)
                 {
-                    if (!grid.AnyVisiblePotionMoving()) break;
+                    if (!refill.IsWaiting && !grid.AnyVisiblePotionMoving()) break;
 
                     yield return null;
                     continue;
@@ -117,13 +115,16 @@ namespace Match3.Gameplay.Board
 
                 yield return FlyTo(flyer, target);
 
+                // Temas ekranda bir kare görünsün; kırılma ondan sonra başlar.
+                yield return null;
+
                 if (IsTargetable(target)) break;
             }
 
             yield return Hit(flyer, target, cargo);
 
             reserved.Remove(target);
-            landed();
+            refill.StartRefill();
             inFlight--;
         }
 
@@ -151,15 +152,21 @@ namespace Match3.Gameplay.Board
             }
         }
 
-        // Yük varsa hedefte o patlar, yoksa yalnızca hedef kırılır.
+        // Yük varsa hedefte o patlar, yoksa yalnızca hedef kırılır. Kırılma görülmeden üstteki
+        // taş inmesin diye hedefin sütunu o sırada bekletilir.
         private IEnumerator Hit(PropellerFlyer flyer, Potion target, PropellerCargo cargo)
         {
             Vector3 position = flyer.transform.position;
             SpecialChain.ChainContext chain = new();
+            int column = target != null ? target.XIndex : -1;
+
+            if (column >= 0) refill.HoldColumn(column);
 
             flyer.Land();
             effects.SpawnBoardVfx(effects.PropellerHitParticles, position, Quaternion.identity);
-            effects.PlayPropellerHit();
+
+            // Yük patlıyorsa onun kendi sesi var.
+            if (target == null || cargo.Type is not (PotionType.Bomb or PotionType.Rocket)) effects.PlayPropellerHit();
 
             if (target != null)
             {
@@ -184,6 +191,8 @@ namespace Match3.Gameplay.Board
 
             yield return new WaitForSeconds(hitSettleDelay);
             yield return chains.Wait(chain);
+
+            if (column >= 0) refill.ReleaseColumn(column);
         }
 
         private Potion Retarget(Potion lost, Vector2Int origin, PropellerCargo cargo)
@@ -271,7 +280,7 @@ namespace Match3.Gameplay.Board
         // doğduysa başka bir taştır ama yine kırılabilir bir hedeftir.
         private bool IsTargetable(Potion potion)
         {
-            return potion != null && !potion.IsMerging && grid.PotionAt(potion.Cell) == potion
+            return grid.Contains(potion) && !potion.IsMerging
                 && BoardDefinition.IsPlayable(potion.Cell) && geometry.HasEntered(potion.transform.position);
         }
 

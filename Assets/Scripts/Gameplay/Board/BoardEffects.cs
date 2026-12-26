@@ -1,18 +1,16 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
-using CartoonFX;
 using UnityEngine;
 using Match3.Gameplay.Potions;
+using Match3.Shared;
 
 namespace Match3.Gameplay.Board
 {
-    // Tahtaya ait görsel ve ses efektleri: particle prefab'ları, ses kaynakları,
+    // Tahtaya ait görsel ve ses efektleri: particle prefab'ları, sesler,
     // efektlerin BoardPresentation altında doğması.
     public sealed class BoardEffects : MonoBehaviour
     {
-        private const string BombClipResourcePath = "SFX/superBombSound";
-        private const string DoubleRocketClipResourcePath = "SFX/duableRocket";
-
         [SerializeField] private ParticleSystem destroyParticlesRed;
         [SerializeField] private ParticleSystem destroyParticlesBlue;
         [SerializeField] private ParticleSystem destroyParticlesGreen;
@@ -66,45 +64,40 @@ namespace Match3.Gameplay.Board
         [Tooltip("İki ışık topu bütün tahtayı silerken merkezden yayılan dalga.")]
         [SerializeField] private ParticleSystem boardClearParticles;
 
-        // Mikser grubu AudioSource'un özelliği, klibin değil — her sesin kendi kaynağı var.
-        [SerializeField] private AudioSource matchSource;
-        [SerializeField] private AudioSource superMatchSource;
-        [SerializeField] private AudioSource explodingSource;
+        [Header("Sesler: tahta")]
+        [SerializeField] private SoundCue match;
 
-        [SerializeField] private AudioClip matchClip, superMatchClip, explodingClip, bombClip, doubleRocketClip;
+        [Tooltip("Özel taş çıkaran eşleşme; taşın belirişini de kapsar.")]
+        [SerializeField] private SoundCue superMatch;
+        [SerializeField] private SoundCue swap;
+        [SerializeField] private SoundCue swapBack;
 
-        [Tooltip("Hammer'ın taşa vurduğu anda çalan ses.")]
-        [SerializeField] private AudioClip hammerClip;
+        [Header("Sesler: özel taşlar")]
+        [SerializeField] private SoundCue bomb;
+        [SerializeField] private SoundCue rocket;
+        [SerializeField] private SoundCue propellerLaunch;
+        [SerializeField] private SoundCue propellerHit;
+        [SerializeField] private SoundCue lightBallCharge;
+        [Tooltip("Her şimşek bir nota yukarı.")]
+        [SerializeField] private SoundCue lightningZap;
+        [SerializeField] private SoundCue lightBallBurst;
 
-        [Header("Pervane ve ışık topu sesleri (boşsa eldeki en yakın ses çalar)")]
-        [SerializeField] private AudioClip propellerLaunchClip;
-        [SerializeField] private AudioClip propellerHitClip;
-        [SerializeField] private AudioClip lightBallChargeClip;
+        [Header("Sesler: birleşmeler ve vuruşlar")]
+        [SerializeField] private SoundCue superBombFuse;
+        [SerializeField] private SoundCue superBomb;
+        [SerializeField] private SoundCue rocketCharge;
+        [SerializeField] private SoundCue crossFire;
+        [SerializeField] private SoundCue boardClear;
+        [SerializeField] private SoundCue hammer;
+        [SerializeField] private SoundCue cannon;
 
-        [Header("Ses seviyeleri")]
-        [SerializeField, Range(0f, 1f)] private float matchVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float superMatchVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float explodingVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float bombVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float doubleRocketVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float hammerVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float propellerVolume = 0.7f;
-        [SerializeField, Range(0f, 1f)] private float lightBallVolume = 1f;
-
-        [Tooltip("Birleşme klibinde ateşlemenin duyulduğu an (sn). Ses, ateşleme bu ana denk gelecek yerden başlar.")]
-        [SerializeField, Min(0f)] private float doubleRocketFireTime = 1f;
-
-        [Tooltip("Süper bomba sesinin içinde patlamanın duyulduğu an (sn).")]
-        [SerializeField, Min(0f)] private float superBombBoomTime = 1.83f;
+        [SerializeField] private SfxPlayer sfx;
 
         [Tooltip("Board'a bağlı kırılma/patlama efektlerinin root'u. Boş bırakılırsa BoardPresentation altında çalışma anında oluşturulur.")]
         [SerializeField] private Transform boardVfxRoot;
 
         private Transform boardPresentation;
         private CameraKick cameraKick;
-
-        // Klibin ortasından çalabilmek için kendi kaynağı var; PlayOneShot hep baştan başlar.
-        private AudioSource timedSource;
 
         public ParticleSystem ExplodingParticles => explodingPaticles;
         public ParticleSystem SuperExplodingParticles => superExplodingParticles != null ? superExplodingParticles : explodingPaticles;
@@ -120,16 +113,8 @@ namespace Match3.Gameplay.Board
         // Tahtayla birlikte hareket eden efekt ve uçan parçaların kökü.
         public Transform BoardRoot => GetBoardVfxRoot();
 
-        // Sahne referansı eksikse Resources'taki sabit yoldan yüklenir.
         private void Awake()
         {
-            if (bombClip == null) bombClip = Resources.Load<AudioClip>(BombClipResourcePath);
-            if (doubleRocketClip == null) doubleRocketClip = Resources.Load<AudioClip>(DoubleRocketClipResourcePath);
-
-            timedSource = gameObject.AddComponent<AudioSource>();
-            timedSource.playOnAwake = false;
-            timedSource.outputAudioMixerGroup = explodingSource.outputAudioMixerGroup;
-
             if (Camera.main != null) cameraKick = Camera.main.gameObject.AddComponent<CameraKick>();
         }
 
@@ -141,7 +126,7 @@ namespace Match3.Gameplay.Board
             Prewarm(destroyParticlesBlue, 6);
             Prewarm(destroyParticlesGreen, 6);
             Prewarm(destroyParticlesYellow, 6);
-            Prewarm(mergeStreakParticles, 6);
+            Prewarm(mergeStreakParticles, 6, streak => SetParticleSimulationOnBoard(streak.gameObject));
             Prewarm(rocketSpawnParticles, 2);
             Prewarm(rocketFireParticles, 2);
             Prewarm(explodingPaticles, 2);
@@ -158,41 +143,29 @@ namespace Match3.Gameplay.Board
             Prewarm(boardClearParticles, 1);
         }
 
-        public void PlayMatch() => matchSource.PlayOneShot(matchClip, matchVolume);
-        public void PlaySuperMatch() => superMatchSource.PlayOneShot(superMatchClip, superMatchVolume);
-        public void PlayExplosion() => explodingSource.PlayOneShot(explodingClip, explodingVolume);
+        public void PlayMatch() => sfx.Play(match);
+        public void PlaySuperMatch() => sfx.Play(superMatch);
+        public void PlaySwap() => sfx.Play(swap);
+        public void PlaySwapBack() => sfx.Play(swapBack);
 
-        public void PlayPropellerLaunch() => PlaySpecial(propellerLaunchClip, superMatchClip, propellerVolume);
-        public void PlayPropellerHit() => PlaySpecial(propellerHitClip, explodingClip, propellerVolume);
-        public void PlayLightBallCharge() => PlaySpecial(lightBallChargeClip, superMatchClip, lightBallVolume);
+        public void PlayBomb() => sfx.Play(bomb);
+        public void PlayRocket() => sfx.Play(rocket);
+        public void PlayPropellerLaunch() => sfx.Play(propellerLaunch);
+        public void PlayPropellerHit() => sfx.Play(propellerHit);
+        public void PlayLightBallCharge() => sfx.Play(lightBallCharge);
+        public void PlayLightningZap(int step) => sfx.PlayStep(lightningZap, step);
+        public void PlayLightBallBurst() => sfx.Play(lightBallBurst);
 
-        private void PlaySpecial(AudioClip clip, AudioClip fallback, float volume) =>
-            explodingSource.PlayOneShot(clip != null ? clip : fallback, volume);
+        public void PlaySuperBomb() => sfx.Play(superBomb);
+        public void PlayCrossFire() => sfx.Play(crossFire);
+        public void PlayBoardClear() => sfx.Play(boardClear);
+        public void PlayHammerHit() => sfx.Play(hammer);
+        public void PlayCannon() => sfx.Play(cannon);
 
-        public void PlayHammerHit()
-        {
-            if (hammerClip != null) explodingSource.PlayOneShot(hammerClip, hammerVolume);
-        }
-
-        // Süper bomba fitili; klip yoksa sessiz kalır.
-        // delay: birleşmeden patlamaya kadar geçecek süre.
-        public void PlaySuperBombFuse(float delay) =>
-            PlayTimed(bombClip, bombVolume, superBombBoomTime, delay);
-
-        // delay: birleşmeden ateşlemeye kadar geçecek süre.
-        public void PlayDoubleRocketMerge(float delay) =>
-            PlayTimed(doubleRocketClip, doubleRocketVolume, doubleRocketFireTime, delay);
-
-        // Ses, içindeki patlama (boomTime) tam delay kadar sonra duyulacak yerden başlar.
-        private void PlayTimed(AudioClip clip, float volume, float boomTime, float delay)
-        {
-            if (clip == null) return;
-
-            timedSource.clip = clip;
-            timedSource.volume = explodingSource.volume * volume;
-            timedSource.time = Mathf.Clamp(boomTime - delay, 0f, clip.length);
-            timedSource.Play();
-        }
+        // Birleşme hazırlıkları: ses, patlamanın geldiği anda (delay) biter.
+        public void PlaySuperBombFuse(float delay) => sfx.PlayOver(superBombFuse, delay);
+        public void PlayRocketCharge(float delay) => sfx.PlayOver(rocketCharge, delay);
+        public void PlayBoardClearCharge(float delay) => sfx.PlayOver(lightBallCharge, delay);
 
         // strength 1: tek bomba.
         public void Shake(float strength)
@@ -202,37 +175,33 @@ namespace Match3.Gameplay.Board
 
         // Efektler yok edilmez, kapanıp yeniden kullanılır: her kırılmada onlarca obje
         // üretip silmek cascade ortasında kare atlatıyordu.
-        private readonly Dictionary<ParticleSystem, List<ParticleSystem>> vfxPool = new();
+        private readonly Dictionary<ParticleSystem, ComponentPool<ParticleSystem>> pools = new();
 
         // İzleyen efektlerin coroutine'leri; efekt yeniden kullanılınca eskisi durur.
         private readonly Dictionary<ParticleSystem, Coroutine> follows = new();
 
         // İlk eşleşme takılmasın diye efektler tahta kurulurken hazırlanır.
-        private void Prewarm(ParticleSystem prefab, int count)
+        private void Prewarm(ParticleSystem prefab, int count, Action<ParticleSystem> created = null)
         {
-            if (prefab == null) return;
+            if (prefab == null || pools.ContainsKey(prefab)) return;
 
-            for (int i = 0; i < count; i++) CreateVfx(prefab).gameObject.SetActive(false);
+            pools[prefab] = new ComponentPool<ParticleSystem>(prefab, GetBoardVfxRoot(), count, effect =>
+            {
+                // Bitince silinmez, kapanıp havuza döner.
+                ParticleSystem.MainModule main = effect.main;
+                main.stopAction = ParticleSystemStopAction.Disable;
+
+                created?.Invoke(effect);
+            });
         }
 
-        // Efekt ortak root altında doğar ve local simulation kullanır: BoardPresentation
-        // hareket ederken world-space'de asılı kalmaz. Prefab null ise hiçbir şey yapmaz.
+        // Efekt ortak root altında doğar; prefablar local simulation kullandığı için tahta
+        // kayarken onunla gider. Prefab null ise hiçbir şey yapmaz.
         public ParticleSystem SpawnBoardVfx(ParticleSystem prefab, Vector3 worldPosition, Quaternion rotation)
         {
             if (prefab == null) return null;
 
-            ParticleSystem effect = null;
-
-            if (vfxPool.TryGetValue(prefab, out List<ParticleSystem> pool))
-            {
-                effect = pool.Find(pooled => !pooled.gameObject.activeSelf);
-            }
-
-            if (effect == null)
-            {
-                effect = CreateVfx(prefab);
-                effect.gameObject.SetActive(false);
-            }
+            ParticleSystem effect = pools[prefab].Get();
 
             if (follows.Remove(effect, out Coroutine follow) && follow != null) StopCoroutine(follow);
 
@@ -247,30 +216,6 @@ namespace Match3.Gameplay.Board
         public void StopBoardVfx(ParticleSystem effect)
         {
             if (effect != null) effect.gameObject.SetActive(false);
-        }
-
-        // Prefablar bitince kendini siler; havuzdaki kopya bunun yerine kapanır.
-        private ParticleSystem CreateVfx(ParticleSystem prefab)
-        {
-            ParticleSystem effect = Instantiate(prefab, GetBoardVfxRoot());
-
-            foreach (ParticleSystem system in effect.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                ParticleSystem.MainModule main = system.main;
-                main.stopAction = system == effect ? ParticleSystemStopAction.Disable : ParticleSystemStopAction.None;
-            }
-
-            foreach (CFXR_Effect cartoonEffect in effect.GetComponentsInChildren<CFXR_Effect>(true))
-            {
-                cartoonEffect.clearBehavior = CFXR_Effect.ClearBehavior.None;
-            }
-
-            SetParticleSimulationLocal(effect.gameObject);
-
-            if (!vfxPool.TryGetValue(prefab, out List<ParticleSystem> pool)) vfxPool[prefab] = pool = new List<ParticleSystem>();
-
-            pool.Add(effect);
-            return effect;
         }
 
         // Taşın rengine göre kırılma efekti; özel taşların (bomb/rocket) efekti yok.
@@ -312,12 +257,17 @@ namespace Match3.Gameplay.Board
             ParticleSystem.TextureSheetAnimationModule sheet = shards.textureSheetAnimation;
             sheet.rowIndex = row;
 
+            // Darbe tam taşın üstündeyse (pervane) dışa doğru yön yoktur; parçalar halka gibi açılır.
             Vector2 outward = (position - blastCenter).normalized;
+            bool centered = outward == Vector2.zero;
+            float turn = UnityEngine.Random.Range(0f, 360f);
 
             for (int i = 0; i < blastShardCount; i++)
             {
-                Vector2 scatter = Random.insideUnitCircle;
-                Vector2 velocity = (outward + scatter * 0.75f) * (blastShardSpeed * Random.Range(0.35f, 1.15f));
+                if (centered) outward = Quaternion.Euler(0f, 0f, turn + 360f * i / blastShardCount) * Vector2.up;
+
+                Vector2 scatter = UnityEngine.Random.insideUnitCircle;
+                Vector2 velocity = (outward + scatter * 0.75f) * (blastShardSpeed * UnityEngine.Random.Range(0.35f, 1.15f));
 
                 shards.Emit(new ParticleSystem.EmitParams
                 {
@@ -367,7 +317,6 @@ namespace Match3.Gameplay.Board
 
             if (streak == null) return;
 
-            SetParticleSimulationOnBoard(streak.gameObject);
             FollowWhileAlive(streak, item);
         }
 
@@ -398,15 +347,6 @@ namespace Match3.Gameplay.Board
                 ParticleSystem.MainModule main = system.main;
                 main.simulationSpace = board != null ? ParticleSystemSimulationSpace.Custom : ParticleSystemSimulationSpace.World;
                 main.customSimulationSpace = board;
-            }
-        }
-
-        public static void SetParticleSimulationLocal(GameObject effectRoot)
-        {
-            foreach (ParticleSystem system in effectRoot.GetComponentsInChildren<ParticleSystem>(true))
-            {
-                ParticleSystem.MainModule main = system.main;
-                main.simulationSpace = ParticleSystemSimulationSpace.Local;
             }
         }
 

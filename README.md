@@ -6,7 +6,7 @@ Pirates Match
 Giriş
 ------
 
-Pirates Match, Unity ve C# ile geliştirdiğim, korsan temalı bir mobil match-3 oyunu. Bölümleri geçmek için taşları match eder, roket ve bomba oluşturur, bunları birleştirerek daha geniş alanları temizlersin. Hamlelerini dikkatli kullanman gerekir; her bölümün kendi board'u ve hedefleri vardır.
+Pirates Match, Unity ve C# ile geliştirdiğim, korsan temalı bir mobil match-3 oyunu. Bölümleri geçmek için taşları match eder, roket, bomba, pervane ve ışık topu oluşturur, bunları birleştirerek daha geniş alanları temizlersin. Hamlelerini dikkatli kullanman gerekir; her bölümün kendi board'u ve hedefleri vardır.
 
 Oyun esnasında bir noktada özel bir hamleye ihtiyacın olursa hammer, bomb veya cannon SpecialStike'larını kullanabilirsin. Hammer, seçtiğin taşın çevresini artı şekilinde temizler; bomb, 3x3'lük alanı temizler; top ise seçtiğin satırı temizler. Her birinin kendine ait kısa bir animasyonu vardır.
 
@@ -40,7 +40,7 @@ Ekranda gördüğün board 6 sütun ve 8 satırdır. Bunun üzerinde, oyuncunun 
 
 Board'un şeklini ve tasarımını scriptiable object'lerden rahatca tasarlanabilir.
 
-`BoardMask`, bu veriden oyun sırasında bir mesh üretir. Her hücre bir pikseldir: kapalı hücreler opak, açık hücreler şeffaf olur. Doku bir `SpriteMask` üzerinde kullanılır ve opak kısımlardaki taşlar gizlenir. Böylece her board şekli için ayrı bir çerçeve çizmek gerekmez.
+`BoardOutline`, bu veriden board'un yuvarlak köşeli dış hattını hesaplar. `BoardFrame` zemini ve altın çerçeveyi, `BoardMask` ise board dışındaki taşları gizleyen `SpriteMask` dokusunu aynı hattan üretir. Böylece her board şekli için ayrı bir çerçeve çizmek gerekmez ve taşlar tam çerçevenin iç kenarında kesilir.
 
 ### Hareket ve his
 
@@ -52,8 +52,10 @@ Taşlar yere ulaştığında ise tatlı bir esneme animasyonuyla güzel bir gör
 
 Oyun içinde hareket eden taşlar olmasında dahi hareket etmeyen taşları swap yapabilir ve match edebilirsin; bu sayede cascade'in bitmesi oyuncuya bekletilmeden, oyuncuya anında geri dönüş yapılır ve akıcı bir hissiyat yakalanır.
 
-Birden fazla işlemin birlikte ilerlemesi iki kurala dayanır:
-- Board'u değiştiren kod, coroutine'in ilk `yield`'inden önce biter.
+Birden fazla işlemin birlikte ilerlemesi dört kurala dayanır:
+- Her `yield`'den sonra grid yeniden okunur, eski bir sonuca güvenilmez.
+- İşlenen taş `SetMerging` ile, boşalan sütun `HoldColumn` ile kilitlenir.
+- Elde tutulan taş referansı `PoolVersion` ile doğrulanır; taş bu arada havuza dönmüş olabilir.
 - Her çözümleme kendi zincir durumunu (`ChainContext`) taşır.
 
 Her cascade kendi durumunu taşır, dolayısıyla bir cascade'in işlemi diğerini etkilemez. `IsMoving` durumundaki taşlar da eşleşme ve takas kontrollerine katılmaz.
@@ -64,14 +66,14 @@ Her cascade kendi durumunu taşır, dolayısıyla bir cascade'in işlemi diğeri
 Assets/
 ├─ Scripts/
 │  ├─ Gameplay/
-│  │  ├─ Board/      Board modeli, eşleşme, doldurma ve havuz, zincirler, giriş, maske
-│  │  ├─ Potions/    Taş bileşeni ve özel taş görselleri
+│  │  ├─ Board/      Board modeli, eşleşme, doldurma, zincirler, kombolar, giriş, çerçeve ve maske
+│  │  ├─ Potions/    Taş bileşeni, özel taş modelleri ve model havuzu
 │  │  ├─ Strikes/    Hammer / Bomb / Cannon special strike'ları
-│  │  └─ Session/    Bölüm kuralları, HUD ve oyun sonu panelleri
+│  │  └─ Session/    Bölüm kuralları, HUD, deniz manzarası ve oyun sonu panelleri
 │  ├─ Levels/        Bölüm verisi, katalog ve bölüm asset'leri
 │  ├─ Menu/          Ana menü: sayfalar, profil, clan, sohbet, sıralama, ayarlar
 │  ├─ Backend/       Firebase başlatma, clan ve sohbet servisleri, Firestore modelleri
-│  ├─ Shared/        Sahne adları, ses ayarları
+│  ├─ Shared/        Sahne adları, ses ayarları, ortak object pool
 │  └─ Editor/        Bölüm şekli editörü
 ├─ Scenes/           MainMenu, GameBoard
 └─ Prefabs/          Taşlar, special strike'lar, menü satırları
@@ -135,14 +137,14 @@ Normalde ana menüden bir bölüm açar, taşları eşleştirir ve hamlelerin bi
 Bölüm
 ------
 
-Bölüm, oynayacağın board'un bütün ayarlarını tutar. Hamle sayısı, puan ve potion hedefleri, kapalı hücreler ve kullanabileceğin special strike sayıları bir `LevelData` asset'i üzerinden belirlenir.
+Bölüm, oynayacağın board'un bütün ayarlarını tutar. Hamle sayısı, potion hedefleri, kapalı hücreler ve kullanabileceğin special strike sayıları bir `LevelData` asset'i üzerinden belirlenir.
 
 `LevelCatalog`, bütün levelleri oynanış sırasına göre tutar. `LevelLoader` ise menüde seçilen level'ı `GameBoard` sahnesine taşır. Yeni bir bölüm eklemek için yeni bir `LevelData` oluşturup kataloğa eklemen yeterlidir.
 
 Yeni bir bölüm hazırlamak için:
 
 1. **Assets → Create → Scriptable Objects → LevelData** üzerinden yeni bir asset oluştur.
-2. Hamle sayısını, puan hedefini, potion hedeflerini ve special strike sayılarını gir.
+2. Hamle sayısını, potion hedeflerini ve special strike sayılarını gir.
 3. `arrayLayout` üzerinden kapatmak istediğin hücreleri işaretle. **İşaretli hücre kapalıdır.** Inspector'daki görünür 8 satır board'u temsil eder; en alttaki satır board'un alt satırıdır.
 4. Hazırladığın asset'i `LevelCatalog` listesine oynanış sırasıyla ekle.
 
@@ -168,12 +170,17 @@ Board, potion'ların swap edildiği, match'lerin bulunduğu ve cascade'lerin ç�
 
 | Bileşen | Görevi |
 |---|---|
-| `BoardRefill` | İlk dolumu, object pool'u ve boş hücrelerin doldurulmasını yönetir |
-| `SpecialChain` | Bomb ve rocket zincirlerini ve özel taş kombolarını yönetir |
+| `BoardRefill` | İlk dolumu, taş havuzunu ve boş hücrelerin doldurulmasını yönetir |
+| `SpecialChain` | Özel taşların patlamasını ve birbirini tetiklemesini yönetir |
+| `SpecialCombos` | Takas edilen iki özel taşın birleşmesini yönetir |
+| `PropellerSquad` | Pervanelerin hedef seçimini ve uçuşunu yönetir |
+| `LightBallStrike` | Işık topunun şimşeklerini yönetir |
+| `SpecialModelPool` | Özel taşların 3D modellerini bütün board için ortak bir havuzda tutar |
 | `StrikePresentation` | Special strike animasyonlarını oynatır |
 | `BoardInput` | Oyuncunun dokunuşunu tap veya swap işlemine çevirir |
 | `BoardEffects` | Particle effect'leri ve sesleri yönetir |
-| `BoardMask` | Level verisindeki board şekline göre maske üretir |
+
+Board'un görünüşü ayrı objelerdedir: `BoardFrame` zemini ve çerçeveyi, `BoardMask` maskeyi level verisindeki şekle göre üretir.
 
 `PotionBoard` bu component'leri çağırır, fakat component'ler `PotionBoard`'u geri çağırmaz. Böylece ana oyun akışının kontrolü tek bir yerde kalır.
 
@@ -212,11 +219,20 @@ bool settled = !grid.AnyPotionMoving();
 Match
 ------
 
-Yan yana gelen üç aynı potion normal bir match oluşturur. Düz bir hatta dört veya daha fazla potion match olduğunda rocket, T veya L şeklinde bir match oluştuğunda ise bomb oluşturulur. Bu grupları `MatchFinder` bulur. Her çağrıda grid'in o anki durumunu okur ve önceki aramanın sonucunu saklamaz.
+Yan yana gelen üç aynı potion normal bir match oluşturur. Daha büyük şekiller bir özel taş kazandırır:
+
+| Şekil | Özel taş |
+|---|---|
+| Düz dörtlü | Rocket |
+| 2 × 2 kare | Propeller |
+| T veya L | Bomb |
+| Düz beşli ya da altı ve üstü taş | Light ball |
+
+Ortak taşı olan şekiller tek grup sayılır ve grup en güçlü ödülü verir. Bu grupları `MatchFinder` bulur. Her çağrıda grid'in o anki durumunu okur ve önceki aramanın sonucunu saklamaz.
 
 Match grubunda special potion'a dönüşecek taş `ProtectedPotion` olarak tutulur. Match bir swap sonucunda oluştuysa swap'i yapan potion korunur; cascade sırasında oluştuysa gruptan rastgele bir potion seçilir.
 
-Swap'ten sonra ilk olarak yer değiştiren iki potion'ın çevresi kontrol edilir. Board'un geri kalanındaki match'ler ise bütün potion'lar durduktan sonra cascade sırasında bulunur.
+Swap'ten sonra ilk olarak yer değiştiren iki potion'ın çevresi kontrol edilir. Board'un geri kalanındaki match'ler ise cascade sırasında bulunur. Bir grubun taşları yerine oturduğunda match çözülür, diğer sütunların durması beklenmez.
 
 Kullanım:
 
@@ -224,19 +240,19 @@ Kullanım:
 MatchFinder finder = new MatchFinder(grid);
 
 List<MatchResult> groups = finder.FindAround(first, second);  // takastan sonra
-groups = finder.FindAll();                                     // board durunca
+groups = finder.FindAll();                                     // cascade sırasında
 
 foreach (MatchResult group in groups)
 {
-    // Uzun hat → roket, T/L → bomba
-    if (group.IsSuperMatch) Debug.Log($"{group.Direction}: {group.ProtectedPotion.name}");
+    // Reward: bu şeklin verdiği özel taş; normal match'te null
+    if (group.IsSuperMatch) Debug.Log($"{group.Reward}: {group.ProtectedPotion.name}");
 }
 ```
 
 Potion
 ------
 
-`Potion`, board'da gördüğün taşların ana component'idir. Potion type'ını, bulunduğu hücreyi ve hareket durumunu tutar. Bir rocket veya bomb'a dönüştüğünde kendi görselini de değiştirir.
+`Potion`, board'da gördüğün taşların ana component'idir. Potion type'ını, bulunduğu hücreyi ve hareket durumunu tutar. Özel bir taşa dönüştüğünde 3D modelini `SpecialModelPool`'dan alır, işi bitince geri verir.
 
 Potion'ın konumu ve oyun logic'i ana objede, sprite ve animasyonu ise child objede bulunur. Bu ayrım sayesinde kodla verilen düşüş esnemesi ve kırılma küçülmesi, Animator ile aynı anda sorunsuz şekilde uygulanabilir.
 
@@ -245,13 +261,13 @@ Bir potion kırıldığında GameObject'i silinmez. Object pool'a gönderilir ve
 Kullanım:
 
 ```csharp
-PotionType type = potion.PotionType;   // Red, Blue, Yellow, Green, Bomb, Rocket
+PotionType type = potion.PotionType;   // Red, Blue, Yellow, Green, Bomb, Rocket, Propeller, LightBall
 
-potion.BecomeRocket(vertical: true);   // dikey roket sütun temizler
-potion.BecomeBomb();
+potion.BecomeSpecial(PotionType.Rocket, vertical: true);   // dikey roket sütun temizler
+potion.BecomeSpecial(PotionType.Bomb);
 
-potion.MoveToTarget(cellCenter);       // takas: arkasında duman izi bırakır
-potion.MoveToDown(cellCenter);         // düşüş: yerçekimiyle hızlanır, inince esner
+potion.MoveToTarget(cellCenter);                    // takas: arkasında duman izi bırakır
+potion.MoveToDown(cellCenter, startDelay, cellSize); // düşüş: yerçekimiyle hızlanır, inince esner
 
 if (!potion.IsMoving) { /* hareket ve iniş animasyonu bitti */ }
 ```
@@ -263,12 +279,24 @@ Cascade, potion'lar temizlendikten sonra yukarıdaki potion'ların düşmesi ve 
 
 Special chain ise bir rocket'ın bomb'a temas edip onu patlatması gibi özel taşların birbirini tetiklemesidir. Her patlama kendi coroutine'i üzerinden ilerlediği için efektler sırasıyla oynarken oyun akışı da devam eder.
 
-`ChainContext`, hangi hücrelerin tetiklendiğini ve kaç patlamanın hâlâ devam ettiğini tutar. Aynı hücre bir chain içinde iki kez tetiklenmez. Son patlama tamamlandığında chain biter ve board refill edilir.
+`ChainContext`, kaç patlamanın hâlâ devam ettiğini tutar. Tetiklenen taş hücresinden hemen çıkar ya da kilitlenir, bu yüzden iki kez tetiklenmez. Son patlama tamamlandığında chain biter ve board refill edilir.
 
-İki special potion birleştirildiğinde de aynı sistem kullanılır:
+Her özel taş dokunarak da takas ederek de çalışır:
 
-- **Bomb + Bomb:** Birleşme animasyonundan sonra 7 × 7 alanı merkezden dışa doğru halka halka temizler.
-- **Rocket + Rocket:** Artı şeklinde patlar; bir rocket satırı, diğeri sütunu aynı anda temizler.
+- **Rocket:** Bulunduğu satırı veya sütunu temizler.
+- **Bomb:** 3 × 3 alanı temizler.
+- **Propeller:** Dört komşusunu kırar, havalanır ve seçtiği hedefe uçar.
+- **Light ball:** Bir rengin bütün taşlarına şimşek atar ve hepsini patlatır.
+
+İki özel taş takas edildiğinde birleşirler. Bu kombolar `SpecialCombos` içindedir ve hücreleri aynı chain sistemiyle temizler:
+
+- **Bomb + Bomb:** 7 × 7 alanı merkezden dışa doğru halka halka temizler.
+- **Rocket + Rocket:** Artı şeklinde patlar; satırı ve sütunu aynı anda temizler.
+- **Rocket + Bomb:** Üç satırı ve üç sütunu temizler.
+- **Propeller + Propeller:** Üç propeller havalanır.
+- **Propeller + Rocket / Bomb:** Propeller diğer taşı hedefe taşır, taş orada patlar.
+- **Light ball + diğer özel taş:** En çok bulunan renk o özel taşa dönüşür ve hepsi patlar.
+- **Light ball + Light ball:** Bütün board'u temizler.
 
 Kullanım:
 
@@ -278,8 +306,7 @@ private IEnumerator TapDetonate(Potion special)
 {
     yield return specialChain.ExplodeChain(special);   // zincirin tüm halkaları bitene kadar
     yield return RefillAndCascade();                   // boşlukları doldur, yeni eşleşmeleri çöz
-
-    GameManager.Instance.ProcessTurn();                // bir hamle düş
+    yield return SpendMove();                          // bir hamle düş
 }
 ```
 
@@ -292,7 +319,7 @@ Special strike kullanmak için alt bardan bir strike seçip board üzerindeki he
 - **Bomb:** Hedefe fırlatılır ve 3 × 3 alanı temizler.
 - **Cannon:** Board bir hücre kenara kayar; oyuncu bir satır seçer ve cannonball o satırı baştan sona temizler.
 
-`SpecialStrikes`, hangi strike'ın seçildiğini, kaç kullanım hakkı kaldığını ve hangi hücrelerin etkileneceğini belirler. Hücreleri temizleme işini board yapar. Etki alanında bomb veya rocket varsa mevcut special chain sistemi üzerinden onlar da tetiklenir.
+`SpecialStrikes`, hangi strike'ın seçildiğini, kaç kullanım hakkı kaldığını ve hangi hücrelerin etkileneceğini belirler. Hücreleri temizleme işini board yapar. Etki alanında özel bir taş varsa mevcut special chain sistemi üzerinden onlar da tetiklenir.
 
 Kullanım:
 
@@ -391,7 +418,7 @@ Kurulum
 **1. Klonla ve aç.**
 
 ```bash
-git clone git@github.com:mahmut483/match3.git
+git clone git@github.com:mahmut483/Pirates-Match.git
 ```
 
 İndirdiğin proje klasörünü Unity Hub üzerinden aç ve Unity'nin asset import işlemini tamamlamasını bekle.

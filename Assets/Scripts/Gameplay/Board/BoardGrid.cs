@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using Match3.Gameplay.Potions;
 
@@ -51,30 +50,27 @@ namespace Match3.Gameplay.Board
         // İki taşın hücrelerini ve indekslerini değiştirir; dünya konumu çağıranın işi.
         public void Swap(Potion a, Potion b)
         {
-            Vector2Int cellA = new(a.XIndex, a.YIndex);
-            Vector2Int cellB = new(b.XIndex, b.YIndex);
+            Vector2Int cellA = a.Cell;
+            Vector2Int cellB = b.Cell;
 
             Place(a, cellB);
             Place(b, cellA);
         }
 
-        public bool AnyPotionMoving()
-        {
-            foreach (Potion potion in Potions)
-            {
-                if (potion.IsMoving) return true;
-            }
+        // Taş hâlâ kendi hücresinde mi? Havuza dönen ya da hücresini devreden taş için false.
+        public bool Contains(Potion potion) => potion != null && PotionAt(potion.Cell) == potion;
 
-            return false;
-        }
+        public bool AnyPotionMoving() => AnyMoving(BoardDefinition.TotalHeight);
 
         // Yalnızca görünür satırlar: cascade gizli rezervin yerleşmesini beklemez,
         // oradaki taş havadayken yeni hedef alabilir.
-        public bool AnyVisiblePotionMoving()
+        public bool AnyVisiblePotionMoving() => AnyMoving(BoardDefinition.VisibleHeight);
+
+        private bool AnyMoving(int rows)
         {
             for (int x = 0; x < BoardDefinition.VisibleWidth; x++)
             {
-                for (int y = 0; y < BoardDefinition.VisibleHeight; y++)
+                for (int y = 0; y < rows; y++)
                 {
                     Potion potion = cells[x, y].Potion;
 
@@ -83,17 +79,6 @@ namespace Match3.Gameplay.Board
             }
 
             return false;
-        }
-
-        public IEnumerable<Potion> Potions
-        {
-            get
-            {
-                foreach (Node node in cells)
-                {
-                    if (node.Potion != null) yield return node.Potion;
-                }
-            }
         }
     }
 }

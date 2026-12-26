@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Match3.Gameplay.Potions;
+using Match3.Shared;
 
 namespace Match3.Gameplay.Board
 {
@@ -96,6 +97,7 @@ namespace Match3.Gameplay.Board
                 if (!IsFree(target) || target.PotionType != color) continue;
 
                 target.SetMerging(true);
+                effects.PlayLightningZap(struck.Count);
                 struck.Add(target);
                 StartCoroutine(HitGem(ball, target, gift, auras));
 
@@ -107,7 +109,7 @@ namespace Match3.Gameplay.Board
 
             foreach (ParticleSystem aura in auras) effects.StopBoardVfx(aura);
 
-            effects.PlayExplosion();
+            effects.PlayLightBallBurst();
             effects.Shake(1.1f);
             effects.SpawnBoardVfx(effects.LightBallBurstParticles, geometry.CellToFront(ball.Cell), Quaternion.identity);
             chains.AddSpecialPoints();
@@ -189,6 +191,6 @@ namespace Match3.Gameplay.Board
 
         // Kırılıp yeniden doğan taş gizli satırlarda bekliyor olabilir; orası vurulmaz.
         private bool IsFree(Potion potion) =>
-            !potion.IsMerging && BoardDefinition.IsPlayable(potion.Cell) && grid.PotionAt(potion.Cell) == potion;
+            !potion.IsMerging && BoardDefinition.IsPlayable(potion.Cell) && grid.Contains(potion);
     }
 }

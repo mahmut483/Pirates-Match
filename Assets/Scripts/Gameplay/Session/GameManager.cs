@@ -27,6 +27,21 @@ namespace Match3.Gameplay.Session
             public PotionType potionType;
             public GameObject root; // Red / Green / Blue ... objesi
             public GameObject done; // hedef bitince sayının yerine çıkan tik
+
+            private TMP_Text count;
+
+            // Bölümde bu hedef yoksa (null) gizlenir; varsa kalan sayı ya da tik görünür.
+            public void Show(PotionGoal goal)
+            {
+                root.SetActive(goal != null);
+
+                if (goal == null) return;
+                if (count == null) count = root.GetComponentInChildren<TMP_Text>(true);
+
+                count.text = goal.amount.ToString();
+                count.gameObject.SetActive(goal.amount > 0);
+                done.SetActive(goal.amount <= 0);
+            }
         }
 
         public static GameManager Instance;
@@ -59,10 +74,6 @@ namespace Match3.Gameplay.Session
         [Tooltip("Hedeflerin dizildiği satır. İkiden fazla hedef varsa karta sığması için küçülür.")]
         [SerializeField] private RectTransform goalsRow;
 
-        // Açık hedeflerin göstergeleri ve TMP'leri — potionGoals ile aynı sırada.
-        private readonly List<GoalDisplay> activeGoals = new();
-        private readonly List<TMP_Text> goalCountTexts = new();
-
         [SerializeField] private GameObject outOfMovesPanel;
         [SerializeField] private CharacterAnimator charAnim;
         [SerializeField] private GameObject confetti;
@@ -81,15 +92,11 @@ namespace Match3.Gameplay.Session
         [SerializeField] private int winGoldReward = 50;
         [SerializeField] private TMP_Text winRewardTXT;
 
-        [SerializeField] private AudioSource audioSource;
-        [SerializeField] private AudioClip last3MoveClip;
-        [SerializeField] private AudioClip winClip;
-        [SerializeField] private AudioClip lostClip;
-
-        [Header("Ses seviyeleri")]
-        [SerializeField, Range(0f, 1f)] private float last3MoveVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float winVolume = 1f;
-        [SerializeField, Range(0f, 1f)] private float loseVolume = 1f;
+        [Header("Sesler")]
+        [SerializeField] private SoundCue lastMoves;
+        [SerializeField] private SoundCue win;
+        [SerializeField] private SoundCue lose;
+        [SerializeField] private SfxPlayer sfx;
 
         // Editörde Play kodu baştan yüklemeden açılıyor (Enter Play Mode Options); önceki
         // oyundan kalan statik değerler bu yüzden elle sıfırlanır.
@@ -226,38 +233,14 @@ namespace Match3.Gameplay.Session
             isPlayedlast3MovesClip = false;
             outcomePresented = false;
 
-            SetupGoalSlots();
+            if (goalsRow != null) goalsRow.localScale = Vector3.one * Mathf.Min(1f, 2f / Mathf.Max(1, session.Goals.Count));
+
             RefreshHud();
         }
 
-        // Level'da hedef olan tipleri açar, diğerlerini kapatır.
-        private void SetupGoalSlots()
+        private void ShowGoals(List<GoalDisplay> displays)
         {
-            activeGoals.Clear();
-            goalCountTexts.Clear();
-
-            foreach (GoalDisplay display in goalDisplays)
-            {
-                display.root.SetActive(false);
-            }
-
-            foreach (PotionGoal potionGoal in session.Goals)
-            {
-                GoalDisplay display = goalDisplays.Find(d => d.potionType == potionGoal.potionType);
-                activeGoals.Add(display);
-
-                if (display == null)
-                {
-                    // Bu tip için sahnede gösterge yok — sıralama bozulmasın diye yine de ekle.
-                    goalCountTexts.Add(null);
-                    continue;
-                }
-
-                display.root.SetActive(true);
-                goalCountTexts.Add(display.root.GetComponentInChildren<TMP_Text>(true));
-            }
-
-            if (goalsRow != null) goalsRow.localScale = Vector3.one * Mathf.Min(1f, 2f / Mathf.Max(1, session.Goals.Count));
+            foreach (GoalDisplay display in displays) display.Show(session.FindGoal(display.potionType));
         }
 
         // HUD yalnızca değer değişince yazılır: Initialize, AddPoints, ProcessTurn
@@ -265,17 +248,7 @@ namespace Match3.Gameplay.Session
         private void RefreshHud()
         {
             movesTXT.text = session.Moves.ToString();
-
-            for (int i = 0; i < goalCountTexts.Count; i++)
-            {
-                if (goalCountTexts[i] == null) continue;
-
-                int left = session.Goals[i].amount;
-
-                goalCountTexts[i].text = left.ToString();
-                goalCountTexts[i].gameObject.SetActive(left > 0);
-                if (activeGoals[i].done != null) activeGoals[i].done.SetActive(left <= 0);
-            }
+            ShowGoals(goalDisplays);
         }
 
         // Bu tür hâlâ toplanması gereken bir hedef mi?
@@ -308,7 +281,7 @@ namespace Match3.Gameplay.Session
 
             if (session.Moves <= 3 && session.Moves != 0 && !isPlayedlast3MovesClip)
             {
-                audioSource.PlayOneShot(last3MoveClip, last3MoveVolume);
+                sfx.Play(lastMoves);
                 isPlayedlast3MovesClip = true;
             }
 
@@ -330,7 +303,7 @@ namespace Match3.Gameplay.Session
                 if (charAnim != null) charAnim.PlayWin();
                 confetti.SetActive(true);
                 StartCoroutine(WaitForConfetti());
-                audioSource.PlayOneShot(winClip, winVolume);
+                sfx.Play(win);
 
                 // İlerleme kazanıldığı anda yazılır; panel çarpıyla kapansa da kaybolmaz.
                 if (FirebaseBootstrap.Instance != null)
@@ -340,10 +313,11 @@ namespace Match3.Gameplay.Session
             }
             else
             {
-                ShowMissingGoals();
+                // Oyuncu neyin eksik kaldığını görsün: biten hedefte tik, kalanda sayı.
+                ShowGoals(loseGoalDisplays);
                 if (charAnim != null) charAnim.PlayLose();
                 outOfMovesPanel.SetActive(true);
-                audioSource.PlayOneShot(lostClip, loseVolume);
+                sfx.Play(lose);
 
                 // Kaybedilen her bölüm bir can götürür; can kalmadıysa Try Again kapanır
                 // (editörde doğrudan GameBoard açılırsa bootstrap yoktur, her şey açık kalır).
@@ -352,29 +326,6 @@ namespace Match3.Gameplay.Session
                     FirebaseBootstrap.Instance.SpendLife();
                     if (tryAgainButton != null) tryAgainButton.interactable = FirebaseBootstrap.Instance.User.lives > 0;
                 }
-            }
-        }
-
-        // Oyuncu neyin eksik kaldığını görsün: biten hedefte tik, kalanda sayı.
-        private void ShowMissingGoals()
-        {
-            foreach (GoalDisplay display in loseGoalDisplays)
-            {
-                PotionGoal goal = null;
-
-                foreach (PotionGoal candidate in session.Goals)
-                {
-                    if (candidate.potionType == display.potionType) goal = candidate;
-                }
-
-                display.root.SetActive(goal != null);
-
-                if (goal == null) continue;
-
-                TMP_Text count = display.root.GetComponentInChildren<TMP_Text>(true);
-                count.text = goal.amount.ToString();
-                count.gameObject.SetActive(goal.amount > 0);
-                display.done.SetActive(goal.amount <= 0);
             }
         }
 

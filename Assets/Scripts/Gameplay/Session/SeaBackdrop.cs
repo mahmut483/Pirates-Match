@@ -21,6 +21,7 @@ namespace Match3.Gameplay.Session
         private Camera view;
         private Transform canvas;
         private float restHeight;
+        private float restScale;
         private float lastBottom = float.NaN;
         private float lastAspect;
 
@@ -28,6 +29,7 @@ namespace Match3.Gameplay.Session
         {
             view = Camera.main;
             restHeight = transform.position.y;
+            restScale = transform.localScale.x;
             if (header != null) canvas = header.GetComponentInParent<Canvas>().rootCanvas.transform;
         }
 
@@ -53,7 +55,7 @@ namespace Match3.Gameplay.Session
             lastBottom = bottom;
             lastAspect = view.aspect;
 
-            float scale = Mathf.Max(1f, view.orthographicSize * view.aspect / coveredHalfWidth);
+            float scale = Mathf.Max(restScale, view.orthographicSize * view.aspect / coveredHalfWidth);
             Vector3 position = transform.position;
             transform.position = new Vector3(position.x, Mathf.Min(restHeight, bottom), position.z);
             transform.localScale = new Vector3(scale, scale, 1f);

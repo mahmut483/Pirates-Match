@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
-namespace Match3.Gameplay.Board
+namespace Match3.Shared
 {
-    // Kısa ömürlü tahta objelerinin havuzu. İşi biten obje kendini kapatır; kapalı obje
+    // Kısa ömürlü objelerin havuzu. İşi biten obje kendini kapatır; kapalı obje
     // boştadır ve yeniden verilir. Get() kapalı döner: önce yerleştirilir, sonra açılır.
     public sealed class ComponentPool<T> where T : Component
     {

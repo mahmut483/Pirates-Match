@@ -19,6 +19,10 @@ namespace Match3.Gameplay.Board
         private const int SuperBombReach = 3;
         private const int PropellerTrio = 3;
 
+        // Artının şeritleri. Orta şerit önce: ısı dalgasını o çizer.
+        private static readonly int[] CrossLanes = { 0 };
+        private static readonly int[] VolleyLanes = { 0, 1, -1 };
+
         [Header("Süper bomba")]
         // Birleşen iki bombanın fitilinin yanma süresi; patlama bu süre dolunca başlar.
         // BombSwell klibi bu süreye sığdırılır.
@@ -64,6 +68,11 @@ namespace Match3.Gameplay.Board
         public static bool Meet(Potion moved, Potion other) =>
             moved.PotionType.IsSpecial() && other.PotionType.IsSpecial();
 
+        // Taşlardan yalnızca biri ışık topu: hangisi sürüklenirse sürüklensin top yerinde kalır,
+        // özel taş onun içine girer. İki topta sürüklenen diğerine gider.
+        public static bool JoinsLightBall(Potion moved, Potion other) =>
+            Meet(moved, other) && (moved.PotionType == PotionType.LightBall) != (other.PotionType == PotionType.LightBall);
+
         // Ev sahibi sürüklenen taştır; top varsa hep toptur, diğeri onun içine girer.
         public static Potion HostOf(Potion moved, Potion other) =>
             other.PotionType == PotionType.LightBall ? other : moved;
@@ -91,12 +100,12 @@ namespace Match3.Gameplay.Board
         {
             (PotionType.LightBall, PotionType.LightBall) => ClearBoard(host, guest),
             (PotionType.LightBall, _) => ArmColor(host, guest),
-            (PotionType.Propeller, PotionType.Propeller) => LaunchTrio(host, guest),
-            (PotionType.Propeller, _) => CarryToTarget(host, guest, PropellerCargo.Of(guest)),
-            (_, PotionType.Propeller) => CarryToTarget(host, guest, PropellerCargo.Of(host)),
+            (PotionType.Propeller, PotionType.Propeller) => LaunchPropellers(host, guest, PropellerCargo.None, PropellerTrio),
+            (PotionType.Propeller, _) => LaunchPropellers(host, guest, PropellerCargo.Of(guest), 1),
+            (_, PotionType.Propeller) => LaunchPropellers(host, guest, PropellerCargo.Of(host), 1),
             (PotionType.Bomb, PotionType.Bomb) => SuperBomb(host, guest),
-            (PotionType.Rocket, PotionType.Rocket) => DoubleRocket(host, guest),
-            _ => RocketVolley(host, guest)
+            (PotionType.Rocket, PotionType.Rocket) => FireCross(host, guest, hasBomb: false),
+            _ => FireCross(host, guest, hasBomb: true)
         };
 
         // Gösteri boyunca başka bir patlama, dokunuş ya da eşleşme ikisini almaz. Misafir
@@ -133,105 +142,60 @@ namespace Match3.Gameplay.Board
             Vector2 centerWorld = geometry.CellToWorld(center);
 
             effects.SpawnBoardVfx(effects.SuperExplodingParticles, centerWorld, Quaternion.identity);
-            effects.PlayExplosion();
+            effects.PlaySuperBomb();
             effects.Shake(1.6f);
             chains.AddSpecialPoints();
 
             SpecialChain.ChainContext chain = new();
-            HoldColumns(center.x, SuperBombReach, hold: true);
+            // Dalga ilerlerken başka bir eşleşmenin refill'i, geçilmiş hücrelere taş indirmesin.
+            refill.HoldColumns(center.x, SuperBombReach);
 
             for (int ring = 0; ring <= SuperBombReach; ring++)
             {
                 // Bekleme halkalar ARASINDA; son halkadan sonra fazladan duraklama olmasın.
                 if (ring > 0) yield return new WaitForSeconds(superBombRingDelay);
 
-                ClearSquareRing(center, ring, chain, centerWorld);
+                chains.ClearSquareRing(center, ring, chain, centerWorld);
             }
 
             yield return new WaitForSeconds(explosionSettleDelay);
             yield return chains.Wait(chain);
 
-            HoldColumns(center.x, SuperBombReach, hold: false);
+            refill.ReleaseColumns(center.x, SuperBombReach);
         }
 
-        // Dalga ilerlerken başka bir eşleşmenin refill'i, geçilmiş hücrelere taş indirmesin.
-        private void HoldColumns(int center, int reach, bool hold)
+        // İki roket artı biçiminde ateşlenir. Yanında bomba varsa artının her kolu üç şerittir.
+        private IEnumerator FireCross(Potion host, Potion guest, bool hasBomb)
         {
-            int last = Mathf.Min(BoardDefinition.VisibleWidth - 1, center + reach);
+            float delay = hasBomb ? volleyDelay : doubleRocketDelay;
 
-            for (int x = Mathf.Max(0, center - reach); x <= last; x++)
-            {
-                if (hold) refill.HoldColumn(x);
-                else refill.ReleaseColumn(x);
-            }
-        }
-
-        // Yalnızca halkanın çerçevesi; içi önceki turlarda temizlendi.
-        private void ClearSquareRing(Vector2Int center, int ring, SpecialChain.ChainContext chain, Vector2 blastCenter)
-        {
-            for (int x = -ring; x <= ring; x++)
-            {
-                for (int y = -ring; y <= ring; y++)
-                {
-                    if (Mathf.Max(Mathf.Abs(x), Mathf.Abs(y)) != ring) continue;
-
-                    chains.ClearCell(center + new Vector2Int(x, y), chain, blastCenter);
-                }
-            }
-        }
-
-        private IEnumerator DoubleRocket(Potion host, Potion guest)
-        {
             BeginMerge(host, guest);
-            host.MergeRockets(doubleRocketDelay);
-            effects.PlayDoubleRocketMerge(doubleRocketDelay);
+
+            if (hasBomb) host.LoadVolley(delay);
+            else host.MergeRockets(delay);
+
+            effects.PlayRocketCharge(delay);
 
             ParticleSystem glow = effects.SpawnBoardVfx(
                 effects.DoubleRocketParticles, geometry.CellToFront(host.Cell), Quaternion.identity);
 
-            yield return new WaitForSeconds(doubleRocketDelay);
+            yield return new WaitForSeconds(delay);
 
             effects.StopBoardVfx(glow);
 
-            // Tek efekt, tek ses, tek puan: artının iki kolu da aynı merkezden çıkıyor.
+            // Tek efekt, tek ses, tek puan: bütün kollar aynı merkezden çıkıyor.
             Vector2Int center = EndMerge(host, guest);
 
-            effects.PlayExplosion();
-            effects.Shake(0.8f);
-            effects.SpawnBoardVfx(effects.CrossFireParticles, geometry.CellToFront(center), Quaternion.identity);
+            effects.PlayCrossFire();
+            effects.Shake(hasBomb ? 1.4f : 0.8f);
+            effects.SpawnBoardVfx(hasBomb ? effects.VolleyParticles : effects.CrossFireParticles,
+                geometry.CellToFront(center), Quaternion.identity);
             chains.AddSpecialPoints();
 
             SpecialChain.ChainContext chain = new();
-            chains.SweepLine(center, vertical: false, chain);
-            chains.SweepLine(center, vertical: true, chain);
+            if (hasBomb) chain.lastBlastTime = Time.time;
 
-            yield return chains.Wait(chain);
-        }
-
-        private IEnumerator RocketVolley(Potion host, Potion guest)
-        {
-            BeginMerge(host, guest);
-            host.LoadVolley(volleyDelay);
-            effects.PlayDoubleRocketMerge(volleyDelay);
-
-            ParticleSystem glow = effects.SpawnBoardVfx(
-                effects.DoubleRocketParticles, geometry.CellToFront(host.Cell), Quaternion.identity);
-
-            yield return new WaitForSeconds(volleyDelay);
-
-            effects.StopBoardVfx(glow);
-
-            Vector2Int center = EndMerge(host, guest);
-
-            effects.PlayExplosion();
-            effects.Shake(1.4f);
-            effects.SpawnBoardVfx(effects.VolleyParticles, geometry.CellToFront(center), Quaternion.identity);
-            chains.AddSpecialPoints();
-
-            SpecialChain.ChainContext chain = new() { lastBlastTime = Time.time };
-
-            // Orta şerit önce: ısı dalgasını o çizer.
-            foreach (int lane in new[] { 0, 1, -1 })
+            foreach (int lane in hasBomb ? VolleyLanes : CrossLanes)
             {
                 Vector2Int row = center + Vector2Int.up * lane;
                 Vector2Int column = center + Vector2Int.right * lane;
@@ -242,12 +206,6 @@ namespace Match3.Gameplay.Board
 
             yield return chains.Wait(chain);
         }
-
-        private IEnumerator LaunchTrio(Potion host, Potion guest) =>
-            LaunchPropellers(host, guest, PropellerCargo.None, PropellerTrio);
-
-        private IEnumerator CarryToTarget(Potion host, Potion guest, PropellerCargo cargo) =>
-            LaunchPropellers(host, guest, cargo, 1);
 
         private IEnumerator LaunchPropellers(Potion host, Potion guest, PropellerCargo cargo, int count)
         {
@@ -283,7 +241,7 @@ namespace Match3.Gameplay.Board
         {
             BeginMerge(host, guest);
             host.ChargeLightBall();
-            effects.PlayLightBallCharge();
+            effects.PlayBoardClearCharge(boardClearCharge);
             effects.SpawnSuperBombParticle(host);
 
             yield return new WaitForSeconds(boardClearCharge);
@@ -291,7 +249,7 @@ namespace Match3.Gameplay.Board
             Vector2Int center = EndMerge(host, guest);
             Vector2 centerWorld = geometry.CellToWorld(center);
 
-            effects.PlayExplosion();
+            effects.PlayBoardClear();
             effects.Shake(1.8f);
             effects.SpawnBoardVfx(effects.BoardClearParticles, geometry.CellToFront(center), Quaternion.identity);
             chains.AddSpecialPoints();
@@ -299,7 +257,7 @@ namespace Match3.Gameplay.Board
             SpecialChain.ChainContext chain = new();
             float farthest = new Vector2(BoardDefinition.VisibleWidth, BoardDefinition.VisibleHeight).magnitude;
             float cleared = -1f;
-            HoldColumns(center.x, BoardDefinition.VisibleWidth, hold: true);
+            refill.HoldColumns(center.x, BoardDefinition.VisibleWidth);
 
             // Dalga merkezden dışa doğru yuvarlak ilerler.
             for (float front = 0f; cleared < farthest; front += boardClearSpeed / geometry.CellSize * Time.deltaTime)
@@ -313,7 +271,7 @@ namespace Match3.Gameplay.Board
             yield return new WaitForSeconds(explosionSettleDelay);
             yield return chains.Wait(chain);
 
-            HoldColumns(center.x, BoardDefinition.VisibleWidth, hold: false);
+            refill.ReleaseColumns(center.x, BoardDefinition.VisibleWidth);
         }
 
         // Merkeze uzaklığı (hücre) from ile to arasında kalan taşlar.

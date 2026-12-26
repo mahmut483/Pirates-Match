@@ -29,6 +29,17 @@ namespace Match3.Gameplay.Session
             }
         }
 
+        // Bölümde bu türün hedefi yoksa null.
+        public PotionGoal FindGoal(PotionType type)
+        {
+            foreach (PotionGoal goal in goals)
+            {
+                if (goal.potionType == type) return goal;
+            }
+
+            return null;
+        }
+
         public void AddPoints(int amount)
         {
             Points += amount;

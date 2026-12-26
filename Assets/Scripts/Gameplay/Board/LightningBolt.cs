@@ -70,8 +70,10 @@ namespace Match3.Gameplay.Board
                 new Vector3(start.x, start.y, -0.1f),
                 Quaternion.Euler(0f, 0f, Mathf.Atan2(path.y, path.x) * Mathf.Rad2Deg));
 
-            strip.transform.localPosition = new Vector3(length * 0.5f, 0f, 0f);
-            strip.transform.localScale = new Vector3(length, width, 1f);
+            // Tahta küçülmüşken (Cannon) şimşek de küçülür; boyu yine hedefe varmalı.
+            float localLength = length / transform.lossyScale.x;
+            strip.transform.localPosition = new Vector3(localLength * 0.5f, 0f, 0f);
+            strip.transform.localScale = new Vector3(localLength, width, 1f);
 
             block ??= new MaterialPropertyBlock();
             block.SetFloat(HeadId, Mathf.Clamp01(elapsed / reachTime));

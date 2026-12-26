@@ -14,9 +14,11 @@ namespace Match3.Gameplay.Board
     // efektler, refill, zincirler, birleşmeler ve sinematikler kendi sınıflarında.
     //
     // Takas KUYRUĞA ALINMAZ: her geçerli komut kendi çözümlemesini hemen başlatır,
-    // refill veya cascade sürerken bile. Eşzamanlı çözümlemeler birbirini bozmaz,
-    // çünkü tahtayı değiştiren bölümler ilk yield'den önce biter ve her zincir
-    // kendi ChainContext'ini taşır.
+    // refill veya cascade sürerken bile. Eşzamanlı çözümlemeler birbirini bozmaz, çünkü:
+    //   - her yield'den sonra grid yeniden okunur, eski bir sonuca güvenilmez
+    //   - işlenen taş SetMerging ile, boşalan sütun HoldColumn ile kilitlenir
+    //   - elde tutulan taş referansı PoolVersion ile doğrulanır
+    //   - her zincir kendi ChainContext'ini taşır
     public class PotionBoard : MonoBehaviour
     {
         private BoardGeometry geometry;
@@ -26,6 +28,7 @@ namespace Match3.Gameplay.Board
         private SpecialCombos specialCombos;
         private PropellerSquad propellers;
         private LightBallStrike lightBall;
+        private SpecialModelPool specialModels;
         private StrikePresentation strikes;
         private BoardGrid grid;
         private MatchFinder matchFinder;
@@ -40,11 +43,14 @@ namespace Match3.Gameplay.Board
         [Tooltip("Normal eşleşme kırıldıktan sonra düşüş başlamadan önceki kısa bekleme.")]
         [SerializeField, Min(0f)] private float matchSettleDelay = 0.12f;
 
-        [Tooltip("Cascade'de taş, iniş yaylanması bittikten bu kadar sonra eşleşir.")]
-        [SerializeField, Min(0f)] private float cascadeMatchDelay = 0.06f;
+        [Tooltip("Cascade'de taş, hücresine değdikten bu kadar sonra eşleşir.")]
+        [SerializeField, Min(0f)] private float cascadeMatchDelay = 0.1f;
 
         [Tooltip("Süper eşleşmede taşların korunan taşın üstüne kayma süresi.")]
         [SerializeField, Min(0f)] private float superMatchMergeDuration = 0.17f;
+
+        [Tooltip("Özel taş doğduktan sonra düşüş başlamadan önceki kısa bekleme.")]
+        [SerializeField, Min(0f)] private float superMatchSettleDelay = 0.08f;
 
         // Puanlama: her eşleşme/patlama olayı anında puan verir (cascade dahil).
         [SerializeField] private int matchPoints = 10;
@@ -92,6 +98,7 @@ namespace Match3.Gameplay.Board
             specialCombos = GetComponent<SpecialCombos>();
             propellers = GetComponent<PropellerSquad>();
             lightBall = GetComponent<LightBallStrike>();
+            specialModels = GetComponent<SpecialModelPool>();
             strikes = GetComponent<StrikePresentation>();
         }
 
@@ -142,8 +149,7 @@ namespace Match3.Gameplay.Board
         // cascade sürerken de.
         public void TryTap(Potion tapped)
         {
-            if (tapped == null || grid.PotionAt(new Vector2Int(tapped.XIndex, tapped.YIndex)) != tapped) return;
-            if (tapped.IsMerging) return;
+            if (!IsOnBoard(tapped) || tapped.IsMerging) return;
 
             bool usedStrike = specialStrikes != null && specialStrikes.TryUseOn(tapped);
 
@@ -181,13 +187,15 @@ namespace Match3.Gameplay.Board
             matchFinder = new MatchFinder(grid);
 
             // Maske de çerçeve de tahtanın şeklinden üretilir.
-            boardMask.Build(levelLayout, geometry, boardPresentation, boardFrame.CornerRadius);
-            boardFrame.Build(levelLayout, geometry, boardPresentation);
+            BoardOutline outline = new(levelLayout, boardFrame.CornerRadius);
+            boardMask.Build(outline, geometry, boardPresentation);
+            boardFrame.Build(outline, geometry, boardPresentation);
 
-            refill.Initialize(grid, geometry);
-            specialChain.Initialize(grid, geometry, effects, propellers, lightBall, ReturnPotionToPool);
+            specialModels.Initialize(effects.BoardRoot);
+            refill.Initialize(grid, geometry, specialModels);
+            specialChain.Initialize(grid, geometry, effects, refill, propellers, lightBall, ReturnPotionToPool);
             specialCombos.Initialize(geometry, effects, refill, specialChain, lightBall);
-            propellers.Initialize(grid, geometry, effects, specialChain, landed: refill.StartRefill);
+            propellers.Initialize(grid, geometry, effects, refill, specialChain);
             lightBall.Initialize(grid, geometry, effects, specialChain);
             strikes.Initialize(grid, geometry, specialChain, effects, boardPresentation);
             refill.CreateInitialPotions();
@@ -216,7 +224,7 @@ namespace Match3.Gameplay.Board
                 {
                     matchGroups = FindReadyMatches();
                 }
-                else if (resolvingGroups == 0 && !propellers.IsFlying &&
+                else if (resolvingGroups == 0 && !propellers.IsFlying && !refill.IsWaiting &&
                          !grid.AnyVisiblePotionMoving() && !matchFinder.HasAnyMatch())
                 {
                     yield break;
@@ -276,6 +284,8 @@ namespace Match3.Gameplay.Board
 
             yield return new WaitUntil(() => pending.running == 0);
 
+            if (survivor != null) yield return new WaitForSeconds(superMatchSettleDelay);
+
             foreach (int column in columns) refill.ReleaseColumn(column);
 
             refill.StartRefill();
@@ -293,7 +303,7 @@ namespace Match3.Gameplay.Board
             return matches;
         }
 
-        // İniş yaylanması bitmeden kırılan taş, tahtaya hiç inmemiş gibi görünür.
+        // Değdiği karede kırılan taş, tahtaya hiç inmemiş gibi görünür.
         private bool HasSettled(Potion potion) => Time.time - potion.SettledAt >= cascadeMatchDelay;
 
         // Aynı renkten bir komşusu hâlâ düşen grup bekletilir; üçlü olarak erken
@@ -454,14 +464,12 @@ namespace Match3.Gameplay.Board
             return IsOnBoard(currentPotion) && IsOnBoard(targetPotion);
         }
 
-        private bool IsOnBoard(Potion potion)
-        {
-            return grid.PotionAt(new Vector2Int(potion.XIndex, potion.YIndex)) == potion;
-        }
+        // Üstteki gizli satırlarda bekleyen taşlar da ızgaradadır ama oynanamaz.
+        private bool IsOnBoard(Potion potion) => grid.Contains(potion) && BoardDefinition.IsPlayable(potion.Cell);
 
         private void SettleInOwnCell(Potion potion)
         {
-            if (IsOnBoard(potion) && !potion.IsMoving) potion.MoveToTarget(geometry.CellToWorld(potion.Cell));
+            if (grid.Contains(potion) && !potion.IsMoving) potion.MoveToTarget(geometry.CellToWorld(potion.Cell));
         }
 
         // Takası uygular ve çözümlemeyi başlatır (testler de buradan girer).
@@ -469,16 +477,17 @@ namespace Match3.Gameplay.Board
         {
             openMoves++;
             DoSwap(currentPotion, targetPotion);
+            effects.PlaySwap();
 
             StartCoroutine(ProcessMatches(currentPotion, targetPotion));
         }
 
         // Grid'de ve dünyada takas. İki özel taş birleşiyorsa ikisi de ev sahibinin hücresine
         // gider: patlama ve uçan parçalar hücre merkezinden çıkar, ortada buluşsalar yarım
-        // hücre zıplardı.
+        // hücre zıplardı. Işık topu yerinden kalkmaz, diğer özel taş ona gelir.
         private void DoSwap(Potion moved, Potion other)
         {
-            grid.Swap(moved, other);
+            if (!SpecialCombos.JoinsLightBall(moved, other)) grid.Swap(moved, other);
 
             // Grid, taşların tek doğruluk kaynağıdır: takas düşüş sırasında başlasa bile
             // ara transform konumları değil, yeni hücre merkezleri hedeflenir.
@@ -530,7 +539,7 @@ namespace Match3.Gameplay.Board
             // geri alınmaz, o taş yeniden kullanılmaz.
             if (_currentPotion.PoolVersion != currentVersion || _targetPotion.PoolVersion != targetVersion ||
                 _currentPotion.PotionType != currentType || _targetPotion.PotionType != targetType ||
-                !IsOnBoard(_currentPotion) || !IsOnBoard(_targetPotion))
+                !grid.Contains(_currentPotion) || !grid.Contains(_targetPotion))
             {
                 // İki özel taş aynı hücrede buluşuyordu; biri gittiyse kalan yerine döner.
                 SettleInOwnCell(_currentPotion);
@@ -574,6 +583,7 @@ namespace Match3.Gameplay.Board
 
                     // Geçersiz takas: geri al, hamle harcanmaz.
                     DoSwap(_currentPotion, _targetPotion);
+                    effects.PlaySwapBack();
 
                     yield return WaitForSwap(_currentPotion, _targetPotion);
 
