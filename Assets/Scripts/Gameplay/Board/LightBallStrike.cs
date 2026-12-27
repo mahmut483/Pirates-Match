@@ -42,7 +42,7 @@ namespace Match3.Gameplay.Board
             this.effects = effects;
             this.chains = chains;
 
-            bolts = new ComponentPool<LightningBolt>(boltPrefab, effects.BoardRoot, 4);
+            bolts = new ComponentPool<LightningBolt>(boltPrefab, effects.BoardRoot, 6);
         }
 
         // Dokunulan ya da patlamayla tetiklenen top en çok bulunan rengi alır.

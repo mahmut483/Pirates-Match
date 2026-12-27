@@ -65,7 +65,7 @@ Material:
     - _GlowOffset: 0
     - _GlowOuter: 0.05
     - _GlowPower: 0.75
-    - _GradientScale: 65
+    - _GradientScale: 14
     - _LightAngle: 3.1416
     - _MaskSoftnessX: 0
     - _MaskSoftnessY: 0
@@ -75,9 +75,9 @@ Material:
     - _OutlineWidth: 0.36
     - _PerspectiveFilter: 0.875
     - _Reflectivity: 10
-    - _ScaleRatioA: 0.9846154
-    - _ScaleRatioB: 0.44553846
-    - _ScaleRatioC: 0.44553846
+    - _ScaleRatioA: 0.9285714
+    - _ScaleRatioB: 0.42017856
+    - _ScaleRatioC: 0.42017856
     - _ScaleX: 1
     - _ScaleY: 1
     - _ShaderFlags: 0
@@ -88,8 +88,8 @@ Material:
     - _StencilOp: 0
     - _StencilReadMask: 255
     - _StencilWriteMask: 255
-    - _TextureHeight: 4096
-    - _TextureWidth: 4096
+    - _TextureHeight: 1024
+    - _TextureWidth: 1024
     - _UnderlayDilate: 0.36
     - _UnderlayOffsetX: 0
     - _UnderlayOffsetY: -0.34

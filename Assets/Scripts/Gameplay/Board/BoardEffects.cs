@@ -122,13 +122,14 @@ namespace Match3.Gameplay.Board
         {
             this.boardPresentation = boardPresentation;
 
-            Prewarm(destroyParticlesRed, 6);
-            Prewarm(destroyParticlesBlue, 6);
-            Prewarm(destroyParticlesGreen, 6);
-            Prewarm(destroyParticlesYellow, 6);
+            // Sayılar en kalabalık anlara göre: süper bomba ve ışık topu birleşmeleri.
+            Prewarm(destroyParticlesRed, 16);
+            Prewarm(destroyParticlesBlue, 16);
+            Prewarm(destroyParticlesGreen, 16);
+            Prewarm(destroyParticlesYellow, 16);
             Prewarm(mergeStreakParticles, 6, streak => SetParticleSimulationOnBoard(streak.gameObject));
-            Prewarm(rocketSpawnParticles, 2);
-            Prewarm(rocketFireParticles, 2);
+            Prewarm(rocketSpawnParticles, 14);
+            Prewarm(rocketFireParticles, 12);
             Prewarm(explodingPaticles, 2);
             Prewarm(blastShardParticles, 40);
             Prewarm(SuperExplodingParticles, 1);

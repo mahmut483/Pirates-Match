@@ -74,7 +74,7 @@ namespace Match3.Gameplay.Board
 
             // Roket + bomba altı çifti aynı karede ateşler. Kıvılcımlar roketin geçtiği yerde,
             // hattın üstünde kalır.
-            rockets = new ComponentPool<RocketPair>(rocketPairPrefab, effects.BoardRoot, 6,
+            rockets = new ComponentPool<RocketPair>(rocketPairPrefab, effects.BoardRoot, 10,
                 pair => effects.SetParticleSimulationOnBoard(pair.gameObject));
         }
 

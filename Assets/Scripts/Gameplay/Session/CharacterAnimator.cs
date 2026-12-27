@@ -1,57 +1,40 @@
-using Spine.Unity;
 using UnityEngine;
 
 namespace Match3.Gameplay.Session
 {
-    // HUD'daki karakterin Spine animasyonlarını yönetir.
-    // Idle sürekli döner; win/lose bir kez oynayıp son karesinde kalır.
+    // HUD'daki korsanı oynatır (Unity 2D Animation). Hareketlerin tamamı .anim dosyalarında:
+    // Idle sürekli döner, Win bir kez oynar ve kendiliğinden Idle'a geçer.
     public class CharacterAnimator : MonoBehaviour
     {
-        [SerializeField] private SkeletonAnimation skeleton;
+        private static readonly int WinState = Animator.StringToHash("Win");
+        private static readonly int LoseState = Animator.StringToHash("Lose");
 
-        [Header("Animasyon adları")]
-        [SerializeField] private string idleAnimation = "IdleAnim";
-        [SerializeField] private string winAnimation = "WinAnim";
-        [SerializeField] private string loseAnimation = "LoseAnim";
+        [SerializeField] private Animator animator;
+
+        [Tooltip("Idle'ın o anki pozundan yeni animasyona geçiş süresi (sn)")]
+        [SerializeField, Min(0f)] private float blend = 0.12f;
 
         private void Awake()
         {
-            if (skeleton == null) skeleton = GetComponent<SkeletonAnimation>();
-        }
-
-        private void Start()
-        {
-            PlayIdle();
-        }
-
-        private void PlayIdle()
-        {
-            Play(idleAnimation, true);
+            if (animator == null) animator = GetComponent<Animator>();
         }
 
         public void PlayWin()
         {
-            PlayOnce(winAnimation);
+            Play(WinState);
         }
 
         public void PlayLose()
         {
-            PlayOnce(loseAnimation);
+            Play(LoseState);
         }
 
-        // Bir kez oynatır ve son karesinde kalır — idle'a dönmez.
-        private void PlayOnce(string animationName)
+        // Controller'da state yoksa (Lose henüz çizilmedi) Idle bozulmadan sürer.
+        private void Play(int state)
         {
-            Play(animationName, false);
-        }
+            if (animator == null || !animator.HasState(0, state)) return;
 
-        private bool Play(string animationName, bool loop)
-        {
-            if (skeleton == null || string.IsNullOrEmpty(animationName)) return false;
-
-            skeleton.AnimationState.SetAnimation(0, animationName, loop);
-
-            return true;
+            animator.CrossFadeInFixedTime(state, blend, 0, 0f);
         }
     }
 }
